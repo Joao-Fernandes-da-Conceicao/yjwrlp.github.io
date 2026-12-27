@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import {
+  allocId,
+  createEmptyProject,
+  UNBOUND_ID,
+} from '../src/core/schema/types';
+import {
+  computeOctilinearGridPoints,
+  getPlatformAxialSpan,
+  syncAllPlatformPorts,
+} from '../src/core/geometry/grid';
+import {
+  autoBindLinesByColorAndConnectivity,
+  derivePlatformTopology,
+  extractTrackChains,
+} from '../src/core/topology/analysis';
+import {
+  connectGridPointsOctilinear,
+  deletePlatform,
+  insertCrossoverAtGrid,
+  mergeVirtualNode,
+  placeStationTemplate,
+  splitTrackEdgeAtGrid,
+  upgradeIslandToSpanish,
+} from '../src/core/macros/templates';
+import { createDemoProject } from '../src/presets/demoProject';
+
+describe('Core integer-grid platform & track model', () => {
+  it('supports odd car counts (e.g. 7-car platforms) with strictly integer center & outer-snapped integer ports', () => {
+    const project = createEmptyProject();
+    const lineId = allocId(project);
+    project.lines[lineId] = {
+      id: lineId,
+      name: '重庆5号线',
+      color: '#00a0e9',
+      carCount: 7,
+      defaultStyle: 'solid',
+    };
+
+    const res = placeStationTemplate(project, {
+      preset: 'island',
+      x: 10,
+      y: 10,
+      angle: 0,
+      lineId,
+    });
+
+    const p = project.platforms[res.platformIds[0]];
+    expect(Number.isInteger(p.x)).toBe(true);
+    expect(Number.isInteger(p.y)).toBe(true);
+
+    const span = getPlatformAxialSpan(project, p);
+    expect(span.gridLength).toBe(7);
+    expect(span.startAxial).toBe(-3.5);
+    expect(span.endAxial).toBe(3.5);
+    expect(span.portStartAxial).toBe(-4);
+    expect(span.portEndAxial).toBe(4);
+
+    // Every generated TrackNode must have integer coordinates
+    for (const node of Object.values(project.trackNodes)) {
+      expect(Number.isInteger(node.x)).toBe(true);
+      expect(Number.isInteger(node.y)).toBe(true);
+    }
+
+    const edgeA = project.trackEdges[p.slotA.trackEdgeId];
+    expect(project.trackNodes[edgeA.sourceNodeId].x).toBe(6);
+    expect(project.trackNodes[edgeA.targetNodeId].x).toBe(14);
+    expect(project.trackNodes[edgeA.sourceNodeId].y).toBe(8);
+  });
+
+  it('derives side vs island vs standalone from slot occupancy and supports Spanish-solution dual bindings', () => {
+    const project = createEmptyProject();
+    const res = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 20,
+      carCount: 6,
+      color: '#d99600',
+    });
+
+    const islandId = res.platformIds[0];
+    expect(derivePlatformTopology(project, project.platforms[islandId]).derivedType).toBe('island');
+    expect(derivePlatformTopology(project, project.platforms[islandId]).isSpanishPart).toBe(false);
+
+    // Upgrade to Spanish solution in-place
+    const outerIds = upgradeIslandToSpanish(project, islandId);
+    expect(outerIds).toHaveLength(2);
+
+    const islandTopo = derivePlatformTopology(project, project.platforms[islandId]);
+    expect(islandTopo.derivedType).toBe('island');
+    expect(islandTopo.isSpanishPart).toBe(true);
+
+    for (const oid of outerIds) {
+      const outerTopo = derivePlatformTopology(project, project.platforms[oid]);
+      expect(outerTopo.derivedType).toBe('side');
+      expect(outerTopo.isSpanishPart).toBe(true);
+    }
+
+    // Deleting one outer platform should NOT delete the shared track edge!
+    const sharedEdgeId = project.platforms[islandId].slotA.trackEdgeId;
+    deletePlatform(project, outerIds[0]);
+    expect(project.trackEdges[sharedEdgeId]).toBeDefined();
+    expect(derivePlatformTopology(project, project.platforms[islandId]).derivedType).toBe('island');
+  });
+
+  it('handles CrossPlatformPair unequal lengths (6 vs 7) with align_a, center, and align_b cleanly', () => {
+    const project = createEmptyProject();
+    const res = placeStationTemplate(project, {
+      preset: 'cross_platform',
+      x: 20,
+      y: 20,
+      carCount: 6,
+      carCountB: 7,
+      color: '#1d6fd6',
+      colorB: '#ea580c',
+      alignment: 'align_a',
+      isSeparated: true,
+    });
+
+    const pairId = res.crossPlatformPairId!;
+    const pair = project.crossPlatformPairs[pairId];
+    const pA = project.platforms[pair.platformAId];
+    const pB = project.platforms[pair.platformBId];
+
+    expect(pair.isSeparated).toBe(true);
+    expect(getPlatformAxialSpan(project, pA).startAxial).toBe(-3.5);
+    expect(getPlatformAxialSpan(project, pB).startAxial).toBe(-3.5);
+    expect(getPlatformAxialSpan(project, pA).endAxial).toBe(2.5);
+    expect(getPlatformAxialSpan(project, pB).endAxial).toBe(3.5);
+
+    pair.alignment = 'align_b';
+    syncAllPlatformPorts(project);
+    expect(getPlatformAxialSpan(project, pA).endAxial).toBe(3.5);
+    expect(getPlatformAxialSpan(project, pB).endAxial).toBe(3.5);
+    expect(getPlatformAxialSpan(project, pA).startAxial).toBe(-2.5);
+
+    for (const node of Object.values(project.trackNodes)) {
+      expect(Number.isInteger(node.x)).toBe(true);
+      expect(Number.isInteger(node.y)).toBe(true);
+    }
+  });
+
+  it('creates integer 45° narrowing virtual nodes and upgrades virtual -> turnout on crossover insertion', () => {
+    const project = createEmptyProject();
+    const pts = computeOctilinearGridPoints({ x: 10, y: 8 }, { x: 20, y: 9 }, 'near_source');
+    expect(pts).toEqual([
+      { x: 10, y: 8 },
+      { x: 11, y: 9 },
+      { x: 20, y: 9 },
+    ]);
+
+    // Draw two parallel tracks y = 9 and y = 11
+    connectGridPointsOctilinear(project, { x: 0, y: 9 }, { x: 20, y: 9 }, { color: '#1d6fd6' });
+    connectGridPointsOctilinear(project, { x: 0, y: 11 }, { x: 20, y: 11 }, { color: '#1d6fd6' });
+
+    const edgeTop = Object.values(project.trackEdges)[0];
+    const vNode = splitTrackEdgeAtGrid(project, edgeTop.id, 5, 9, 'virtual');
+    expect(vNode?.kind).toBe('virtual');
+
+    // Insert crossover around x=12, y=10 => creates turnouts (degree >= 3)
+    insertCrossoverAtGrid(project, 12, 10, 'single_backslash', '#1d6fd6');
+    const turnouts = Object.values(project.trackNodes).filter((n) => n.kind === 'turnout');
+    expect(turnouts.length).toBeGreaterThanOrEqual(2);
+
+    // Merging degree-2 virtual node simplifies back cleanly
+    expect(mergeVirtualNode(project, vNode!.id)).toBe(true);
+    expect(project.trackNodes[vNode!.id]).toBeUndefined();
+  });
+
+  it('never uses UNBOUND_ID (0) as grouping key and binds same-color connected components on explicit click', () => {
+    const project = createEmptyProject();
+
+    // Two DISCONNECTED cyan unbound (lineId = 0) platforms -> must NOT merge because both are 0!
+    placeStationTemplate(project, {
+      preset: 'island',
+      x: 10,
+      y: 10,
+      lineId: UNBOUND_ID,
+      color: '#0e7490',
+      carCount: 4,
+      createStation: false,
+    });
+    placeStationTemplate(project, {
+      preset: 'island',
+      x: 40,
+      y: 10,
+      lineId: UNBOUND_ID,
+      color: '#0e7490',
+      carCount: 4,
+      createStation: false,
+    });
+
+    // Neither is auto-bound before explicit click
+    expect(Object.keys(project.lines)).toHaveLength(0);
+
+    const report = autoBindLinesByColorAndConnectivity(project);
+    // Two disconnected components => 2 distinct new positive LineEntity IDs!
+    expect(report.createdLineIds).toHaveLength(2);
+    expect(report.createdLineIds.every((id) => id > 0)).toBe(true);
+    expect(report.conflicts).toHaveLength(0);
+  });
+
+  it('builds demo project with valid TrackChains, portals, and all integer TrackNodes', () => {
+    const demo = createDemoProject();
+    const chains = extractTrackChains(demo);
+    expect(chains.length).toBeGreaterThan(5);
+
+    const portals = Object.values(demo.trackNodes).filter((n) => n.kind === 'portal');
+    expect(portals.length).toBe(4);
+
+    for (const node of Object.values(demo.trackNodes)) {
+      expect(Number.isInteger(node.x)).toBe(true);
+      expect(Number.isInteger(node.y)).toBe(true);
+    }
+  });
+});

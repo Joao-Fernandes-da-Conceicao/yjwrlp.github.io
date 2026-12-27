@@ -1,0 +1,462 @@
+import {
+  CrossPlatformPair,
+  EntityId,
+  LineEntity,
+  OrientationDeg,
+  PlatformEntity,
+  RailLineProject,
+  TrackEdge,
+  UNBOUND_ID,
+} from '../schema/types';
+
+export interface GridVec {
+  x: number;
+  y: number;
+}
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export const ORIENTATIONS: OrientationDeg[] = [
+  0, 45, 90, 135, 180, 225, 270, 315,
+];
+
+/** Integer axial unit step (u) and right-hand normal step (n) for all 8 orientations */
+export function getOrientationVectors(angle: OrientationDeg): {
+  u: GridVec;
+  n: GridVec;
+  rad: number;
+  stepScale: number;
+} {
+  const map: Record<OrientationDeg, GridVec> = {
+    0: { x: 1, y: 0 },
+    45: { x: 1, y: 1 },
+    90: { x: 0, y: 1 },
+    135: { x: -1, y: 1 },
+    180: { x: -1, y: 0 },
+    225: { x: -1, y: -1 },
+    270: { x: 0, y: -1 },
+    315: { x: 1, y: -1 },
+  };
+  const u = map[angle];
+  // Right-hand normal in SVG Y-down coordinates: slotB (+n) is below when angle=0
+  const n: GridVec = { x: -u.y, y: u.x };
+  const rad = (angle * Math.PI) / 180;
+  const stepScale = u.x !== 0 && u.y !== 0 ? Math.SQRT2 : 1;
+  return { u, n, rad, stepScale };
+}
+
+export function normalizeOrientation(deg: number): OrientationDeg {
+  const snapped = (Math.round(deg / 45) * 45) % 360;
+  const positive = snapped < 0 ? snapped + 360 : snapped;
+  return positive as OrientationDeg;
+}
+
+export function oppositeOrientation(angle: OrientationDeg): OrientationDeg {
+  return normalizeOrientation(angle + 180);
+}
+
+export function snapInt(v: number): number {
+  return Math.round(v);
+}
+
+export function gridToPixel(
+  gx: number,
+  gy: number,
+  gridCellPx: number,
+): Point2D {
+  return { x: gx * gridCellPx, y: gy * gridCellPx };
+}
+
+export function pixelToGrid(
+  px: number,
+  py: number,
+  gridCellPx: number,
+): GridVec {
+  return {
+    x: Math.round(px / gridCellPx),
+    y: Math.round(py / gridCellPx),
+  };
+}
+
+/** Resolve bound LineEntity via Platform -> LineNode -> Line (soft references) */
+export function getPlatformLine(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): LineEntity | null {
+  if (platform.lineNodeId === UNBOUND_ID) return null;
+  const ln = project.lineNodes[platform.lineNodeId];
+  if (!ln || ln.lineId === UNBOUND_ID) return null;
+  return project.lines[ln.lineId] ?? null;
+}
+
+/** Effective car count (solely drives platform length, regardless of train type A/B/C/D) */
+export function getPlatformEffectiveCarCount(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): number {
+  if (
+    typeof platform.overrideCarCount === 'number' &&
+    platform.overrideCarCount >= 1
+  ) {
+    return Math.round(platform.overrideCarCount);
+  }
+  const line = getPlatformLine(project, platform);
+  if (line) return Math.max(1, Math.round(line.carCount));
+  return Math.max(1, Math.round(platform.carCount || 6));
+}
+
+export function getPlatformEffectiveColor(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): string {
+  const line = getPlatformLine(project, platform);
+  return line ? line.color : platform.color;
+}
+
+export function getEdgeEffectiveColor(
+  project: RailLineProject,
+  edge: TrackEdge,
+): string {
+  if (edge.lineId !== UNBOUND_ID) {
+    const line = project.lines[edge.lineId];
+    if (line) return line.color;
+  }
+  return edge.color;
+}
+
+export function getPlatformGridLength(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): number {
+  const cars = getPlatformEffectiveCarCount(project, platform);
+  return Math.max(1, cars * project.settings.gridsPerCar);
+}
+
+export function findCrossPlatformPairForPlatform(
+  project: RailLineProject,
+  platformId: EntityId,
+): CrossPlatformPair | null {
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    if (pair.platformAId === platformId || pair.platformBId === platformId) {
+      return pair;
+    }
+  }
+  return null;
+}
+
+export interface PlatformVisualSpan {
+  /** Axial start offset in grid units relative to logical anchor (platform.x, platform.y) */
+  startAxial: number;
+  /** Axial end offset in grid units relative to logical anchor */
+  endAxial: number;
+  /** Exact length in grid units (supports odd & even integers, e.g. 6, 7, 8, 9) */
+  gridLength: number;
+  /** Outer-snapped integer start offset along u (Math.floor(startAxial)) */
+  portStartAxial: number;
+  /** Outer-snapped integer end offset along u (Math.ceil(endAxial)) */
+  portEndAxial: number;
+}
+
+/**
+ * Compute visual axial span & integer port offsets for a platform.
+ * - For standalone platforms: symmetric [-L/2, +L/2], ports at [-ceil(L/2), +ceil(L/2)].
+ * - For platforms in a CrossPlatformPair: deterministically derived from align_a / center / align_b
+ *   using L_max = max(L_A, L_B) so unequal-length halves (even 6 vs 7) align cleanly with integer ports.
+ */
+export function getPlatformAxialSpan(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): PlatformVisualSpan {
+  const L = getPlatformGridLength(project, platform);
+  const pair = findCrossPlatformPairForPlatform(project, platform.id);
+
+  if (!pair) {
+    const startAxial = -L / 2;
+    const endAxial = L / 2;
+    return {
+      startAxial,
+      endAxial,
+      gridLength: L,
+      portStartAxial: Math.floor(startAxial),
+      portEndAxial: Math.ceil(endAxial),
+    };
+  }
+
+  const pA = project.platforms[pair.platformAId];
+  const pB = project.platforms[pair.platformBId];
+  if (!pA || !pB) {
+    const startAxial = -L / 2;
+    const endAxial = L / 2;
+    return {
+      startAxial,
+      endAxial,
+      gridLength: L,
+      portStartAxial: Math.floor(startAxial),
+      portEndAxial: Math.ceil(endAxial),
+    };
+  }
+
+  const lA = getPlatformGridLength(project, pA);
+  const lB = getPlatformGridLength(project, pB);
+  const lMax = Math.max(lA, lB);
+
+  let startAxial = -L / 2;
+  let endAxial = L / 2;
+
+  if (pair.alignment === 'align_a') {
+    startAxial = -lMax / 2;
+    endAxial = startAxial + L;
+  } else if (pair.alignment === 'align_b') {
+    endAxial = lMax / 2;
+    startAxial = endAxial - L;
+  }
+
+  return {
+    startAxial,
+    endAxial,
+    gridLength: L,
+    portStartAxial: Math.floor(startAxial),
+    portEndAxial: Math.ceil(endAxial),
+  };
+}
+
+/**
+ * Normal offset in integer grid steps from platform center to its slotA (-1 or -2) / slotB (+1 or +2) track.
+ * - Island platform (both slots bound): tracks sit at ±2 grids (gap = 4 grids).
+ * - CrossPlatformPair half (one slot bonded, other slot bound): outer track sits at ±1 grid from half center
+ *   (because half centers are at ±1 around seam y=0, outer tracks sit at ±2 — identical width to standard island!).
+ * - Standard Side platform (one slot bound): track sits at ±1 grid from platform center.
+ */
+export function getSlotTrackNormalOffset(
+  project: RailLineProject,
+  platform: PlatformEntity,
+  slot: 'slotA' | 'slotB',
+): number {
+  const sign = slot === 'slotA' ? -1 : 1;
+  const hasA = platform.slotA.trackEdgeId !== UNBOUND_ID;
+  const hasB = platform.slotB.trackEdgeId !== UNBOUND_ID;
+  if (hasA && hasB) {
+    return sign * Math.round(project.settings.islandTrackGapGrids / 2);
+  }
+  return sign * 1;
+}
+
+/**
+ * Synchronize all TrackNode(kind === 'port') coordinates for every platform TrackEdge.
+ * Supports:
+ * - Even & odd platform lengths (e.g. 6, 7, 8, 9 grids)
+ * - CrossPlatformPair align_a / center / align_b
+ * - Spanish-solution dual-bound tracks (takes union envelope [minStart, maxEnd] of left & right bound platforms!)
+ */
+export function syncAllPlatformPorts(project: RailLineProject): void {
+  for (const edge of Object.values(project.trackEdges)) {
+    if (edge.edgeKind !== 'platform') continue;
+
+    const bindings = [edge.leftBinding, edge.rightBinding].filter(
+      (b): b is NonNullable<typeof b> => Boolean(b),
+    );
+    if (bindings.length === 0) continue;
+
+    const primaryBinding = bindings[0];
+    const primaryPlatform = project.platforms[primaryBinding.platformId];
+    if (!primaryPlatform) continue;
+
+    const { u, n } = getOrientationVectors(primaryPlatform.angle);
+    const normalOff = getSlotTrackNormalOffset(
+      project,
+      primaryPlatform,
+      primaryBinding.slot,
+    );
+
+    // Track anchor point in integer grid coordinates
+    const trackOriginX = primaryPlatform.x + normalOff * n.x;
+    const trackOriginY = primaryPlatform.y + normalOff * n.y;
+
+    let minAxial = Infinity;
+    let maxAxial = -Infinity;
+
+    for (const binding of bindings) {
+      const p = project.platforms[binding.platformId];
+      if (!p) continue;
+      const span = getPlatformAxialSpan(project, p);
+      // Project platform center delta onto primary u axis (for exact union envelope even if staggered)
+      const dx = p.x - primaryPlatform.x;
+      const dy = p.y - primaryPlatform.y;
+      const uLenSq = u.x * u.x + u.y * u.y;
+      const centerAxialDelta = (dx * u.x + dy * u.y) / uLenSq;
+
+      minAxial = Math.min(minAxial, centerAxialDelta + span.startAxial);
+      maxAxial = Math.max(maxAxial, centerAxialDelta + span.endAxial);
+    }
+
+    if (!Number.isFinite(minAxial) || !Number.isFinite(maxAxial)) continue;
+
+    const startStep = Math.floor(minAxial);
+    const endStep = Math.ceil(maxAxial);
+
+    const srcNode = project.trackNodes[edge.sourceNodeId];
+    const tgtNode = project.trackNodes[edge.targetNodeId];
+
+    if (srcNode && srcNode.kind === 'port') {
+      srcNode.x = snapInt(trackOriginX + startStep * u.x);
+      srcNode.y = snapInt(trackOriginY + startStep * u.y);
+      srcNode.attachedTrackEdge = { trackEdgeId: edge.id, end: 'start' };
+    }
+    if (tgtNode && tgtNode.kind === 'port') {
+      tgtNode.x = snapInt(trackOriginX + endStep * u.x);
+      tgtNode.y = snapInt(trackOriginY + endStep * u.y);
+      tgtNode.attachedTrackEdge = { trackEdgeId: edge.id, end: 'end' };
+    }
+  }
+}
+
+export type RoutingBias = 'near_source' | 'near_target' | 'throat_source' | 'direct';
+
+/**
+ * Compute integer octilinear waypoints (including endpoints) between two integer grid points.
+ * Used for both free track drawing and side-to-island 45° 1-grid narrowing with landed VirtualNodes.
+ */
+export function computeOctilinearGridPoints(
+  a: GridVec,
+  b: GridVec,
+  bias: RoutingBias = 'near_source',
+): GridVec[] {
+  const ax = snapInt(a.x);
+  const ay = snapInt(a.y);
+  const bx = snapInt(b.x);
+  const by = snapInt(b.y);
+
+  if (ax === bx && ay === by) return [{ x: ax, y: ay }];
+
+  const dx = bx - ax;
+  const dy = by - ay;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+
+  if (bias === 'direct' || dx === 0 || dy === 0 || adx === ady) {
+    return [
+      { x: ax, y: ay },
+      { x: bx, y: by },
+    ];
+  }
+
+  const sx = Math.sign(dx);
+  const sy = Math.sign(dy);
+  const diag = Math.min(adx, ady);
+  const straight = Math.abs(adx - ady);
+
+  if (bias === 'throat_source' && straight >= 2) {
+    // 1-grid straight throat out of source -> 45° diagonal -> straight to target
+    const isHorizDominant = adx > ady;
+    const p1: GridVec = isHorizDominant
+      ? { x: ax + sx, y: ay }
+      : { x: ax, y: ay + sy };
+    const p2: GridVec = { x: p1.x + sx * diag, y: p1.y + sy * diag };
+    return [{ x: ax, y: ay }, p1, p2, { x: bx, y: by }];
+  }
+
+  if (bias === 'near_source') {
+    const mid: GridVec = { x: ax + sx * diag, y: ay + sy * diag };
+    return [{ x: ax, y: ay }, mid, { x: bx, y: by }];
+  }
+
+  // near_target: straight first along dominant axis, then 45° into target
+  const mid: GridVec =
+    adx > ady
+      ? { x: ax + sx * straight, y: ay }
+      : { x: ax, y: ay + sy * straight };
+  return [{ x: ax, y: ay }, mid, { x: bx, y: by }];
+}
+
+/**
+ * Build an SVG path string with smooth quadratic rounded corners across interior vertices.
+ * Interior vertices are VirtualNodes along a TrackChain.
+ */
+export function buildRoundedPolylinePath(
+  points: Point2D[],
+  cornerRadiusPx: number,
+): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  if (points.length === 2 || cornerRadiusPx <= 0) {
+    return (
+      `M ${points[0].x} ${points[0].y} ` +
+      points
+        .slice(1)
+        .map((p) => `L ${p.x} ${p.y}`)
+        .join(' ')
+    );
+  }
+
+  const parts: string[] = [`M ${points[0].x} ${points[0].y}`];
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+
+    const v1x = prev.x - curr.x;
+    const v1y = prev.y - curr.y;
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    if (len1 < 1e-4 || len2 < 1e-4) {
+      parts.push(`L ${curr.x} ${curr.y}`);
+      continue;
+    }
+
+    // Skip rounding if points are collinear
+    const cross = Math.abs((v1x * v2y - v1y * v2x) / (len1 * len2));
+    if (cross < 1e-3) {
+      parts.push(`L ${curr.x} ${curr.y}`);
+      continue;
+    }
+
+    const r = Math.min(cornerRadiusPx, len1 * 0.45, len2 * 0.45);
+    const pInX = curr.x + (v1x / len1) * r;
+    const pInY = curr.y + (v1y / len1) * r;
+    const pOutX = curr.x + (v2x / len2) * r;
+    const pOutY = curr.y + (v2y / len2) * r;
+
+    parts.push(`L ${pInX.toFixed(2)} ${pInY.toFixed(2)}`);
+    parts.push(
+      `Q ${curr.x.toFixed(2)} ${curr.y.toFixed(2)} ${pOutX.toFixed(2)} ${pOutY.toFixed(2)}`,
+    );
+  }
+
+  const last = points[points.length - 1];
+  parts.push(`L ${last.x} ${last.y}`);
+  return parts.join(' ');
+}
+
+/** Check if an integer grid point P lies strictly between integer endpoints A and B on an octilinear segment */
+export function isPointStrictlyOnSegment(
+  p: GridVec,
+  a: GridVec,
+  b: GridVec,
+): boolean {
+  if ((p.x === a.x && p.y === a.y) || (p.x === b.x && p.y === b.y)) {
+    return false;
+  }
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) {
+    return false;
+  }
+  const cross = (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x);
+  return cross === 0;
+}
+
+/** Infer nearest 8-way orientation from vector (dx, dy) */
+export function vectorToOrientation(dx: number, dy: number): OrientationDeg {
+  if (dx === 0 && dy === 0) return 0;
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return normalizeOrientation(deg);
+}

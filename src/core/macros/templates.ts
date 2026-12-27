@@ -1,0 +1,1132 @@
+import {
+  allocId,
+  CrossPlatformAlignment,
+  CrossPlatformPair,
+  EntityId,
+  LineNodeEntity,
+  OpacityMode,
+  OrientationDeg,
+  PlatformEntity,
+  RailLineProject,
+  SoftRefId,
+  StationEntity,
+  TrackEdge,
+  TrackEdgeKind,
+  TrackNode,
+  TrackStyle,
+  UNBOUND_ID,
+  createEmptySlot,
+} from '../schema/types';
+import {
+  GridVec,
+  RoutingBias,
+  computeOctilinearGridPoints,
+  getEdgeEffectiveColor,
+  getOrientationVectors,
+  getPlatformEffectiveCarCount,
+  getPlatformEffectiveColor,
+  getPlatformLine,
+  isPointStrictlyOnSegment,
+  snapInt,
+  syncAllPlatformPorts,
+  vectorToOrientation,
+} from '../geometry/grid';
+import { syncTrackNodeKinds } from '../topology/analysis';
+
+export type StationTemplateKind =
+  | 'island'
+  | 'separated_island'
+  | 'double_side'
+  | 'single_side'
+  | 'spanish'
+  | 'cross_platform';
+
+export interface PlaceStationOptions {
+  preset: StationTemplateKind;
+  x: number;
+  y: number;
+  angle?: OrientationDeg;
+  lineId?: SoftRefId;
+  color?: string;
+  carCount?: number;
+  stationName?: string;
+  /** Whether to create a Station & LineNode wrapper (false = standalone unbound platforms with id 0) */
+  createStation?: boolean;
+  zLayer?: number;
+  layerLabel?: string;
+  opacityMode?: OpacityMode;
+  /** Cross-platform second line options */
+  lineBId?: SoftRefId;
+  colorB?: string;
+  carCountB?: number;
+  alignment?: CrossPlatformAlignment;
+  isSeparated?: boolean;
+  /** For Spanish solution: default Park-Front style (center board, outer alight_only) */
+  spanishAlightOuter?: boolean;
+}
+
+export interface PlacedStationResult {
+  stationId: SoftRefId;
+  lineNodeIds: EntityId[];
+  platformIds: EntityId[];
+  trackEdgeIds: EntityId[];
+  crossPlatformPairId?: EntityId;
+}
+
+function createPlatformTrackPair(
+  project: RailLineProject,
+  lineId: SoftRefId,
+  color: string,
+  style: TrackStyle,
+  elevation: number,
+): { edge: TrackEdge; startNode: TrackNode; endNode: TrackNode } {
+  const startId = allocId(project);
+  const endId = allocId(project);
+  const edgeId = allocId(project);
+
+  const startNode: TrackNode = {
+    id: startId,
+    x: 0,
+    y: 0,
+    kind: 'port',
+    attachedTrackEdge: { trackEdgeId: edgeId, end: 'start' },
+  };
+  const endNode: TrackNode = {
+    id: endId,
+    x: 0,
+    y: 0,
+    kind: 'port',
+    attachedTrackEdge: { trackEdgeId: edgeId, end: 'end' },
+  };
+  const edge: TrackEdge = {
+    id: edgeId,
+    sourceNodeId: startId,
+    targetNodeId: endId,
+    lineId,
+    color,
+    edgeKind: 'platform',
+    leftBinding: null,
+    rightBinding: null,
+    style,
+    elevation,
+    crossingMode: 'grade_separated',
+  };
+
+  project.trackNodes[startId] = startNode;
+  project.trackNodes[endId] = endNode;
+  project.trackEdges[edgeId] = edge;
+  return { edge, startNode, endNode };
+}
+
+/**
+ * Place a standard station template strictly on integer grid coordinates.
+ */
+export function placeStationTemplate(
+  project: RailLineProject,
+  opts: PlaceStationOptions,
+): PlacedStationResult {
+  const gx = snapInt(opts.x);
+  const gy = snapInt(opts.y);
+  const angle: OrientationDeg = opts.angle ?? 0;
+  const { n } = getOrientationVectors(angle);
+
+  const lineId = opts.lineId ?? UNBOUND_ID;
+  const line = lineId !== UNBOUND_ID ? project.lines[lineId] : null;
+  const color = line ? line.color : (opts.color ?? '#2563eb');
+  const carCount = line ? line.carCount : (opts.carCount ?? 6);
+  const style: TrackStyle = line ? line.defaultStyle : 'solid';
+  const zLayer = opts.zLayer ?? -2;
+  const opacityMode: OpacityMode = opts.opacityMode ?? 'solid';
+  const createStation = opts.createStation ?? true;
+
+  let stationId: SoftRefId = UNBOUND_ID;
+  if (createStation) {
+    stationId = allocId(project);
+    const station: StationEntity = {
+      id: stationId,
+      name: opts.stationName ?? `车站 ${stationId}`,
+      labelOffset: { x: 0, y: -4 },
+      notes: [],
+    };
+    project.stations[stationId] = station;
+  }
+
+  const lineNodeIds: EntityId[] = [];
+  const platformIds: EntityId[] = [];
+  const trackEdgeIds: EntityId[] = [];
+
+  const makeLineNode = (lnLineId: SoftRefId): SoftRefId => {
+    if (!createStation && lnLineId === UNBOUND_ID) return UNBOUND_ID;
+    const id = allocId(project);
+    const ln: LineNodeEntity = { id, stationId, lineId: lnLineId };
+    project.lineNodes[id] = ln;
+    lineNodeIds.push(id);
+    return id;
+  };
+
+  if (opts.preset === 'island' || opts.preset === 'separated_island') {
+    const lnId = makeLineNode(lineId);
+    const pId = allocId(project);
+    const tA = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const tB = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const platform: PlatformEntity = {
+      id: pId,
+      lineNodeId: lnId,
+      x: gx,
+      y: gy,
+      angle,
+      color,
+      carCount,
+      isSeparated: opts.preset === 'separated_island' || Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: tA.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: tB.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+    };
+    tA.edge.rightBinding = { platformId: pId, slot: 'slotA' };
+    tB.edge.leftBinding = { platformId: pId, slot: 'slotB' };
+
+    project.platforms[pId] = platform;
+    platformIds.push(pId);
+    trackEdgeIds.push(tA.edge.id, tB.edge.id);
+  } else if (opts.preset === 'double_side') {
+    const lnId = makeLineNode(lineId);
+    const pTopId = allocId(project);
+    const pBotId = allocId(project);
+    const tA = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const tB = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    // Double-side integer cross-section: platforms at -2n, +2n; inner tracks at -1n, +1n (gap = 2)
+    const pTop: PlatformEntity = {
+      id: pTopId,
+      lineNodeId: lnId,
+      x: gx - 2 * n.x,
+      y: gy - 2 * n.y,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: createEmptySlot(),
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: tA.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+    };
+    const pBot: PlatformEntity = {
+      id: pBotId,
+      lineNodeId: lnId,
+      x: gx + 2 * n.x,
+      y: gy + 2 * n.y,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: tB.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+      slotB: createEmptySlot(),
+    };
+    tA.edge.leftBinding = { platformId: pTopId, slot: 'slotB' };
+    tB.edge.rightBinding = { platformId: pBotId, slot: 'slotA' };
+
+    project.platforms[pTopId] = pTop;
+    project.platforms[pBotId] = pBot;
+    platformIds.push(pTopId, pBotId);
+    trackEdgeIds.push(tA.edge.id, tB.edge.id);
+  } else if (opts.preset === 'single_side') {
+    const lnId = makeLineNode(lineId);
+    const pId = allocId(project);
+    const t = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const platform: PlatformEntity = {
+      id: pId,
+      lineNodeId: lnId,
+      x: gx,
+      y: gy,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: createEmptySlot(),
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t.edge.id,
+        platformNo: '1',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+    };
+    t.edge.leftBinding = { platformId: pId, slot: 'slotB' };
+    project.platforms[pId] = platform;
+    platformIds.push(pId);
+    trackEdgeIds.push(t.edge.id);
+  } else if (opts.preset === 'spanish') {
+    const lnId = makeLineNode(lineId);
+    const pTopId = allocId(project);
+    const pMidId = allocId(project);
+    const pBotId = allocId(project);
+    const tA = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const tB = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const alightOuter = opts.spanishAlightOuter ?? true;
+
+    // Integer cross-section: outer platforms at ±3n, tracks at ±2n, center island at 0
+    const pMid: PlatformEntity = {
+      id: pMidId,
+      lineNodeId: lnId,
+      x: gx,
+      y: gy,
+      angle,
+      color,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: tA.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: alightOuter ? 'board_only' : 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: tB.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: alightOuter ? 'board_only' : 'both',
+      },
+    };
+    const pTop: PlatformEntity = {
+      id: pTopId,
+      lineNodeId: lnId,
+      x: gx - 3 * n.x,
+      y: gy - 3 * n.y,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      slotA: createEmptySlot(),
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: tA.edge.id,
+        platformNo: alightOuter ? '' : '3',
+        direction: 'backward',
+        boardingMode: alightOuter ? 'alight_only' : 'both',
+      },
+    };
+    const pBot: PlatformEntity = {
+      id: pBotId,
+      lineNodeId: lnId,
+      x: gx + 3 * n.x,
+      y: gy + 3 * n.y,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: tB.edge.id,
+        platformNo: alightOuter ? '' : '4',
+        direction: 'forward',
+        boardingMode: alightOuter ? 'alight_only' : 'both',
+      },
+      slotB: createEmptySlot(),
+    };
+
+    // Dual-side bindings on each track => Spanish solution!
+    tA.edge.leftBinding = { platformId: pTopId, slot: 'slotB' };
+    tA.edge.rightBinding = { platformId: pMidId, slot: 'slotA' };
+    tB.edge.leftBinding = { platformId: pMidId, slot: 'slotB' };
+    tB.edge.rightBinding = { platformId: pBotId, slot: 'slotA' };
+
+    project.platforms[pTopId] = pTop;
+    project.platforms[pMidId] = pMid;
+    project.platforms[pBotId] = pBot;
+    platformIds.push(pTopId, pMidId, pBotId);
+    trackEdgeIds.push(tA.edge.id, tB.edge.id);
+  } else if (opts.preset === 'cross_platform') {
+    const lineBId = opts.lineBId ?? UNBOUND_ID;
+    const lineB = lineBId !== UNBOUND_ID ? project.lines[lineBId] : null;
+    const colorB = lineB ? lineB.color : (opts.colorB ?? '#ea580c');
+    const carCountB = lineB ? lineB.carCount : (opts.carCountB ?? 7);
+    const styleB: TrackStyle = lineB ? lineB.defaultStyle : 'solid';
+
+    const lnAId = makeLineNode(lineId);
+    const lnBId = makeLineNode(lineBId);
+
+    const pAId = allocId(project);
+    const pBId = allocId(project);
+    const pairId = allocId(project);
+
+    const tA = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const tB = createPlatformTrackPair(project, lineBId, colorB, styleB, zLayer);
+
+    // Integer cross-section: halves at -1n and +1n (touching at 0), outer tracks at -2n and +2n!
+    const pA: PlatformEntity = {
+      id: pAId,
+      lineNodeId: lnAId,
+      x: gx - n.x,
+      y: gy - n.y,
+      angle,
+      color,
+      carCount,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: tA.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        bondedToPlatformId: pBId,
+      },
+    };
+    const pB: PlatformEntity = {
+      id: pBId,
+      lineNodeId: lnBId,
+      x: gx + n.x,
+      y: gy + n.y,
+      angle,
+      color: colorB,
+      carCount: carCountB,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        bondedToPlatformId: pAId,
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: tB.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+    };
+
+    tA.edge.rightBinding = { platformId: pAId, slot: 'slotA' };
+    tB.edge.leftBinding = { platformId: pBId, slot: 'slotB' };
+
+    const pair: CrossPlatformPair = {
+      id: pairId,
+      platformAId: pAId,
+      platformBId: pBId,
+      alignment: opts.alignment ?? 'center',
+      isSeparated: Boolean(opts.isSeparated),
+      seamStyle: 'line',
+    };
+
+    project.platforms[pAId] = pA;
+    project.platforms[pBId] = pB;
+    project.crossPlatformPairs[pairId] = pair;
+    platformIds.push(pAId, pBId);
+    trackEdgeIds.push(tA.edge.id, tB.edge.id);
+
+    syncAllPlatformPorts(project);
+    syncTrackNodeKinds(project);
+    return {
+      stationId,
+      lineNodeIds,
+      platformIds,
+      trackEdgeIds,
+      crossPlatformPairId: pairId,
+    };
+  }
+
+  syncAllPlatformPorts(project);
+  syncTrackNodeKinds(project);
+  return { stationId, lineNodeIds, platformIds, trackEdgeIds };
+}
+
+/**
+ * Upgrade an existing Island platform into a Spanish-solution 3-platform 2-track station in-place!
+ */
+export function upgradeIslandToSpanish(
+  project: RailLineProject,
+  islandPlatformId: EntityId,
+): EntityId[] {
+  const island = project.platforms[islandPlatformId];
+  if (!island) return [];
+  if (
+    island.slotA.trackEdgeId === UNBOUND_ID ||
+    island.slotB.trackEdgeId === UNBOUND_ID
+  ) {
+    return [];
+  }
+
+  const edgeA = project.trackEdges[island.slotA.trackEdgeId];
+  const edgeB = project.trackEdges[island.slotB.trackEdgeId];
+  if (!edgeA || !edgeB) return [];
+
+  const { n } = getOrientationVectors(island.angle);
+  const color = getPlatformEffectiveColor(project, island);
+  const carCount = getPlatformEffectiveCarCount(project, island);
+  const createdIds: EntityId[] = [];
+
+  if (!edgeA.leftBinding) {
+    const pTopId = allocId(project);
+    project.platforms[pTopId] = {
+      id: pTopId,
+      lineNodeId: island.lineNodeId,
+      x: island.x - 3 * n.x,
+      y: island.y - 3 * n.y,
+      angle: island.angle,
+      color,
+      carCount,
+      opacityMode: island.opacityMode,
+      zLayer: island.zLayer,
+      slotA: createEmptySlot(),
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: edgeA.id,
+        platformNo: '',
+        direction: island.slotA.direction ?? 'backward',
+        boardingMode: 'alight_only',
+      },
+    };
+    edgeA.leftBinding = { platformId: pTopId, slot: 'slotB' };
+    createdIds.push(pTopId);
+  }
+
+  if (!edgeB.rightBinding) {
+    const pBotId = allocId(project);
+    project.platforms[pBotId] = {
+      id: pBotId,
+      lineNodeId: island.lineNodeId,
+      x: island.x + 3 * n.x,
+      y: island.y + 3 * n.y,
+      angle: island.angle,
+      color,
+      carCount,
+      opacityMode: island.opacityMode,
+      zLayer: island.zLayer,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: edgeB.id,
+        platformNo: '',
+        direction: island.slotB.direction ?? 'forward',
+        boardingMode: 'alight_only',
+      },
+      slotB: createEmptySlot(),
+    };
+    edgeB.rightBinding = { platformId: pBotId, slot: 'slotA' };
+    createdIds.push(pBotId);
+  }
+
+  syncAllPlatformPorts(project);
+  return createdIds;
+}
+
+/** Find an existing TrackNode at exact integer grid coordinates (x, y) */
+export function findTrackNodeAtGrid(
+  project: RailLineProject,
+  gx: number,
+  gy: number,
+): TrackNode | null {
+  const ix = snapInt(gx);
+  const iy = snapInt(gy);
+  for (const node of Object.values(project.trackNodes)) {
+    if (node.x === ix && node.y === iy) return node;
+  }
+  return null;
+}
+
+/** Find a non-platform TrackEdge whose interior contains integer grid point (gx, gy) */
+export function findSplittableEdgeAtGrid(
+  project: RailLineProject,
+  gx: number,
+  gy: number,
+): TrackEdge | null {
+  const p: GridVec = { x: snapInt(gx), y: snapInt(gy) };
+  for (const edge of Object.values(project.trackEdges)) {
+    if (edge.edgeKind === 'platform') continue;
+    const s = project.trackNodes[edge.sourceNodeId];
+    const t = project.trackNodes[edge.targetNodeId];
+    if (!s || !t) continue;
+    if (isPointStrictlyOnSegment(p, s, t)) return edge;
+  }
+  return null;
+}
+
+/** Split a TrackEdge at an integer grid point by inserting a VirtualNode (or Portal node) */
+export function splitTrackEdgeAtGrid(
+  project: RailLineProject,
+  edgeId: EntityId,
+  gx: number,
+  gy: number,
+  kind: 'virtual' | 'portal' = 'virtual',
+): TrackNode | null {
+  const edge = project.trackEdges[edgeId];
+  if (!edge || edge.edgeKind === 'platform') return null;
+
+  const s = project.trackNodes[edge.sourceNodeId];
+  const t = project.trackNodes[edge.targetNodeId];
+  if (!s || !t) return null;
+
+  const ix = snapInt(gx);
+  const iy = snapInt(gy);
+
+  const midId = allocId(project);
+  const midNode: TrackNode = {
+    id: midId,
+    x: ix,
+    y: iy,
+    kind,
+  };
+
+  if (kind === 'portal') {
+    midNode.portal = {
+      aboveGroundAngle: vectorToOrientation(t.x - s.x, t.y - s.y),
+      span: 'single',
+    };
+  }
+
+  const newEdgeId = allocId(project);
+  const secondEdge: TrackEdge = {
+    ...edge,
+    id: newEdgeId,
+    sourceNodeId: midId,
+    targetNodeId: edge.targetNodeId,
+    leftBinding: null,
+    rightBinding: null,
+  };
+
+  edge.targetNodeId = midId;
+  project.trackNodes[midId] = midNode;
+  project.trackEdges[newEdgeId] = secondEdge;
+
+  syncTrackNodeKinds(project);
+  return midNode;
+}
+
+/** Ensure a TrackNode exists at integer (gx, gy), splitting any edge passing through it */
+export function ensureTrackNodeAtGrid(
+  project: RailLineProject,
+  gx: number,
+  gy: number,
+): TrackNode {
+  const existing = findTrackNodeAtGrid(project, gx, gy);
+  if (existing) return existing;
+
+  const splittable = findSplittableEdgeAtGrid(project, gx, gy);
+  if (splittable) {
+    const splitNode = splitTrackEdgeAtGrid(project, splittable.id, gx, gy, 'virtual');
+    if (splitNode) return splitNode;
+  }
+
+  const id = allocId(project);
+  const node: TrackNode = {
+    id,
+    x: snapInt(gx),
+    y: snapInt(gy),
+    kind: 'endpoint',
+  };
+  project.trackNodes[id] = node;
+  return node;
+}
+
+export interface ConnectTrackOptions {
+  lineId?: SoftRefId;
+  color?: string;
+  style?: TrackStyle;
+  elevation?: number;
+  edgeKind?: TrackEdgeKind;
+  bias?: RoutingBias;
+  crossingMode?: 'grade_separated' | 'at_grade';
+}
+
+/**
+ * Connect two integer grid points with an octilinear chain of TrackEdges,
+ * landing real integer VirtualNodes at bends (e.g. 45° side-to-island narrowing!).
+ */
+export function connectGridPointsOctilinear(
+  project: RailLineProject,
+  start: GridVec,
+  end: GridVec,
+  opts: ConnectTrackOptions = {},
+): EntityId[] {
+  const waypoints = computeOctilinearGridPoints(start, end, opts.bias ?? 'near_source');
+  if (waypoints.length < 2) return [];
+
+  const lineId = opts.lineId ?? UNBOUND_ID;
+  const line = lineId !== UNBOUND_ID ? project.lines[lineId] : null;
+  const color = line ? line.color : (opts.color ?? '#2563eb');
+  const style = opts.style ?? (line ? line.defaultStyle : 'solid');
+  const elevation = opts.elevation ?? -2;
+  const edgeKind = opts.edgeKind ?? 'mainline';
+  const crossingMode = opts.crossingMode ?? 'grade_separated';
+
+  const nodeIds: EntityId[] = waypoints.map((pt) =>
+    ensureTrackNodeAtGrid(project, pt.x, pt.y).id,
+  );
+
+  const createdEdgeIds: EntityId[] = [];
+  for (let i = 0; i < nodeIds.length - 1; i++) {
+    const a = nodeIds[i];
+    const b = nodeIds[i + 1];
+    if (a === b) continue;
+
+    // Avoid exact duplicate parallel edge between identical pair of nodes
+    const dup = Object.values(project.trackEdges).find(
+      (e) =>
+        (e.sourceNodeId === a && e.targetNodeId === b) ||
+        (e.sourceNodeId === b && e.targetNodeId === a),
+    );
+    if (dup) continue;
+
+    const eid = allocId(project);
+    project.trackEdges[eid] = {
+      id: eid,
+      sourceNodeId: a,
+      targetNodeId: b,
+      lineId,
+      color,
+      edgeKind,
+      style,
+      elevation,
+      crossingMode,
+    };
+    createdEdgeIds.push(eid);
+  }
+
+  syncTrackNodeKinds(project);
+  return createdEdgeIds;
+}
+
+/**
+ * Parallel double-track brush helper: draws two parallel tracks offset by ±1 normal grid
+ * around the dragged centerline from start to end.
+ */
+export function connectDoubleTrackParallel(
+  project: RailLineProject,
+  start: GridVec,
+  end: GridVec,
+  opts: ConnectTrackOptions = {},
+): EntityId[] {
+  const dx = snapInt(end.x) - snapInt(start.x);
+  const dy = snapInt(end.y) - snapInt(start.y);
+  if (dx === 0 && dy === 0) return [];
+
+  const angle = vectorToOrientation(dx, dy);
+  const { n } = getOrientationVectors(angle);
+
+  const e1 = connectGridPointsOctilinear(
+    project,
+    { x: start.x - n.x, y: start.y - n.y },
+    { x: end.x - n.x, y: end.y - n.y },
+    opts,
+  );
+  const e2 = connectGridPointsOctilinear(
+    project,
+    { x: start.x + n.x, y: start.y + n.y },
+    { x: end.x + n.x, y: end.y + n.y },
+    opts,
+  );
+  return [...e1, ...e2];
+}
+
+/**
+ * Insert a single crossover or scissors crossover between two parallel horizontal/vertical tracks
+ * around integer anchor (gx, gy).
+ */
+export function insertCrossoverAtGrid(
+  project: RailLineProject,
+  gx: number,
+  gy: number,
+  mode: 'single_slash' | 'single_backslash' | 'scissors',
+  fallbackColor = '#2563eb',
+  fallbackLineId: SoftRefId = UNBOUND_ID,
+): EntityId[] {
+  const ix = snapInt(gx);
+  const iy = snapInt(gy);
+
+  // Detect nearest parallel horizontal track pair around (ix, iy) (gap 2 or 4)
+  let topY: number | null = null;
+  let botY: number | null = null;
+  let sampleEdge: TrackEdge | null = null;
+
+  for (const gap of [2, 4]) {
+    const candidates: Array<[number, number]> = [
+      [iy - Math.floor(gap / 2), iy + Math.ceil(gap / 2)],
+      [iy, iy + gap],
+      [iy - gap, iy],
+    ];
+    for (const [y1, y2] of candidates) {
+      const e1 =
+        findSplittableEdgeAtGrid(project, ix, y1) ??
+        findSplittableEdgeAtGrid(project, ix + gap, y1);
+      const e2 =
+        findSplittableEdgeAtGrid(project, ix, y2) ??
+        findSplittableEdgeAtGrid(project, ix + gap, y2);
+      if (e1 && e2) {
+        topY = y1;
+        botY = y2;
+        sampleEdge = e1;
+        break;
+      }
+    }
+    if (topY !== null) break;
+  }
+
+  // Fallback: place standalone horizontal crossover around (ix, iy) with gap 2
+  const y1 = topY ?? iy - 1;
+  const y2 = botY ?? iy + 1;
+  const span = Math.abs(y2 - y1);
+  const xLeft = ix - Math.floor(span / 2);
+  const xRight = xLeft + span;
+
+  const lineId = sampleEdge ? sampleEdge.lineId : fallbackLineId;
+  const color = sampleEdge
+    ? getEdgeEffectiveColor(project, sampleEdge)
+    : fallbackColor;
+  const elevation = sampleEdge ? sampleEdge.elevation : -2;
+  const style = sampleEdge ? sampleEdge.style : 'solid';
+
+  const created: EntityId[] = [];
+  const common: ConnectTrackOptions = {
+    lineId,
+    color,
+    style,
+    elevation,
+    edgeKind: 'crossover',
+    bias: 'direct',
+    crossingMode: mode === 'scissors' ? 'at_grade' : 'grade_separated',
+  };
+
+  if (mode === 'single_backslash' || mode === 'scissors') {
+    created.push(
+      ...connectGridPointsOctilinear(
+        project,
+        { x: xLeft, y: y1 },
+        { x: xRight, y: y2 },
+        common,
+      ),
+    );
+  }
+  if (mode === 'single_slash' || mode === 'scissors') {
+    created.push(
+      ...connectGridPointsOctilinear(
+        project,
+        { x: xLeft, y: y2 },
+        { x: xRight, y: y1 },
+        common,
+      ),
+    );
+  }
+
+  return created;
+}
+
+/**
+ * Insert a siding / turnback track branching off an edge (or free grid point) capped with a buffer stop.
+ */
+export function insertSidingAtGrid(
+  project: RailLineProject,
+  gx: number,
+  gy: number,
+  side: -1 | 1 = 1,
+  lengthGrids = 4,
+  fallbackColor = '#2563eb',
+  fallbackLineId: SoftRefId = UNBOUND_ID,
+): EntityId[] {
+  const ix = snapInt(gx);
+  const iy = snapInt(gy);
+
+  const edge = findSplittableEdgeAtGrid(project, ix, iy);
+  const lineId = edge ? edge.lineId : fallbackLineId;
+  const color = edge ? getEdgeEffectiveColor(project, edge) : fallbackColor;
+  const elevation = edge ? edge.elevation : -2;
+  const style = edge ? edge.style : 'solid';
+
+  // Branch at 45° by 2 grids then straight for lengthGrids
+  const branchPt: GridVec = { x: ix + 2, y: iy + side * 2 };
+  const bufferPt: GridVec = { x: ix + 2 + lengthGrids, y: iy + side * 2 };
+
+  const e1 = connectGridPointsOctilinear(
+    project,
+    { x: ix, y: iy },
+    branchPt,
+    { lineId, color, style, elevation, edgeKind: 'siding', bias: 'direct' },
+  );
+  const e2 = connectGridPointsOctilinear(
+    project,
+    branchPt,
+    bufferPt,
+    { lineId, color, style, elevation, edgeKind: 'siding', bias: 'direct' },
+  );
+
+  const bufNode = findTrackNodeAtGrid(project, bufferPt.x, bufferPt.y);
+  if (bufNode) {
+    bufNode.kind = 'buffer';
+  }
+  return [...e1, ...e2];
+}
+
+/** Merge & remove a degree-2 virtual/portal node, reconnecting its two incident edges */
+export function mergeVirtualNode(
+  project: RailLineProject,
+  nodeId: EntityId,
+): boolean {
+  const node = project.trackNodes[nodeId];
+  if (!node || (node.kind !== 'virtual' && node.kind !== 'portal')) {
+    return false;
+  }
+
+  const incident = Object.values(project.trackEdges).filter(
+    (e) => e.sourceNodeId === nodeId || e.targetNodeId === nodeId,
+  );
+  if (incident.length !== 2) return false;
+  if (incident[0].edgeKind === 'platform' || incident[1].edgeKind === 'platform') {
+    return false;
+  }
+
+  const [e1, e2] = incident;
+  const n1 = e1.sourceNodeId === nodeId ? e1.targetNodeId : e1.sourceNodeId;
+  const n2 = e2.sourceNodeId === nodeId ? e2.targetNodeId : e2.sourceNodeId;
+  if (n1 === n2) return false;
+
+  e1.sourceNodeId = n1;
+  e1.targetNodeId = n2;
+  delete project.trackEdges[e2.id];
+  delete project.trackNodes[nodeId];
+
+  syncTrackNodeKinds(project);
+  return true;
+}
+
+/**
+ * Translate a set of platforms (and any attached non-port endpoints if moving whole selection)
+ * by integer grid delta (dx, dy), keeping all CrossPlatformPairs and platform ports synced.
+ */
+export function movePlatformsByGridDelta(
+  project: RailLineProject,
+  platformIds: EntityId[],
+  dx: number,
+  dy: number,
+): void {
+  const idx = snapInt(dx);
+  const idy = snapInt(dy);
+  if (idx === 0 && idy === 0) return;
+
+  const expanded = new Set<EntityId>(platformIds);
+  // Keep bonded CrossPlatformPair halves moving together
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    if (expanded.has(pair.platformAId) || expanded.has(pair.platformBId)) {
+      expanded.add(pair.platformAId);
+      expanded.add(pair.platformBId);
+    }
+  }
+
+  for (const pid of expanded) {
+    const p = project.platforms[pid];
+    if (!p) continue;
+    p.x = snapInt(p.x + idx);
+    p.y = snapInt(p.y + idy);
+  }
+
+  syncAllPlatformPorts(project);
+}
+
+/** Rotate a platform (or its whole LineNode / CrossPlatformPair) around its center in 45° steps */
+export function rotatePlatform(
+  project: RailLineProject,
+  platformId: EntityId,
+  newAngle: OrientationDeg,
+): void {
+  const p = project.platforms[platformId];
+  if (!p) return;
+  p.angle = newAngle;
+
+  // If part of CrossPlatformPair, re-position partner symmetrically around midpoint
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    if (pair.platformAId === platformId || pair.platformBId === platformId) {
+      const pA = project.platforms[pair.platformAId];
+      const pB = project.platforms[pair.platformBId];
+      if (pA && pB) {
+        const cx = snapInt((pA.x + pB.x) / 2);
+        const cy = snapInt((pA.y + pB.y) / 2);
+        const { n } = getOrientationVectors(newAngle);
+        pA.angle = newAngle;
+        pB.angle = newAngle;
+        pA.x = cx - n.x;
+        pA.y = cy - n.y;
+        pB.x = cx + n.x;
+        pB.y = cy + n.y;
+      }
+    }
+  }
+
+  syncAllPlatformPorts(project);
+}
+
+/** Delete a platform cleanly without corrupting shared Spanish tracks or other entities */
+export function deletePlatform(
+  project: RailLineProject,
+  platformId: EntityId,
+): void {
+  const p = project.platforms[platformId];
+  if (!p) return;
+
+  // Unbind any CrossPlatformPair referencing this platform
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    if (pair.platformAId === platformId || pair.platformBId === platformId) {
+      const otherId =
+        pair.platformAId === platformId ? pair.platformBId : pair.platformAId;
+      const other = project.platforms[otherId];
+      if (other) {
+        if (other.slotA.bondedToPlatformId === platformId) {
+          other.slotA.bondedToPlatformId = UNBOUND_ID;
+        }
+        if (other.slotB.bondedToPlatformId === platformId) {
+          other.slotB.bondedToPlatformId = UNBOUND_ID;
+        }
+      }
+      delete project.crossPlatformPairs[pair.id];
+    }
+  }
+
+  // Unbind from platform tracks; delete a platform track only if no other platform binds it (Spanish-safe!)
+  for (const edgeId of [p.slotA.trackEdgeId, p.slotB.trackEdgeId]) {
+    if (edgeId === UNBOUND_ID) continue;
+    const edge = project.trackEdges[edgeId];
+    if (!edge) continue;
+    if (edge.leftBinding?.platformId === platformId) edge.leftBinding = null;
+    if (edge.rightBinding?.platformId === platformId) edge.rightBinding = null;
+
+    if (!edge.leftBinding && !edge.rightBinding) {
+      deleteTrackEdge(project, edge.id);
+    }
+  }
+
+  delete project.platforms[platformId];
+  syncAllPlatformPorts(project);
+  syncTrackNodeKinds(project);
+}
+
+export function deleteTrackEdge(
+  project: RailLineProject,
+  edgeId: EntityId,
+): void {
+  const edge = project.trackEdges[edgeId];
+  if (!edge) return;
+
+  // Unbind from any platforms referencing this edge
+  for (const p of Object.values(project.platforms)) {
+    if (p.slotA.trackEdgeId === edgeId) p.slotA.trackEdgeId = UNBOUND_ID;
+    if (p.slotB.trackEdgeId === edgeId) p.slotB.trackEdgeId = UNBOUND_ID;
+  }
+
+  const sId = edge.sourceNodeId;
+  const tId = edge.targetNodeId;
+  delete project.trackEdges[edgeId];
+
+  // Clean up orphaned nodes with 0 incident edges
+  for (const nid of [sId, tId]) {
+    const stillUsed = Object.values(project.trackEdges).some(
+      (e) => e.sourceNodeId === nid || e.targetNodeId === nid,
+    );
+    if (!stillUsed) {
+      delete project.trackNodes[nid];
+    }
+  }
+
+  syncTrackNodeKinds(project);
+}
+
+/** Delete a Line cleanly (soft-unbinding all referencing LineNodes & TrackEdges back to 0) */
+export function deleteLine(project: RailLineProject, lineId: EntityId): void {
+  const line = project.lines[lineId];
+  if (!line) return;
+
+  for (const ln of Object.values(project.lineNodes)) {
+    if (ln.lineId === lineId) ln.lineId = UNBOUND_ID;
+  }
+  for (const edge of Object.values(project.trackEdges)) {
+    if (edge.lineId === lineId) {
+      edge.lineId = UNBOUND_ID;
+      edge.color = line.color;
+    }
+  }
+  for (const p of Object.values(project.platforms)) {
+    const pLine = getPlatformLine(project, p);
+    if (!pLine && p.lineNodeId !== UNBOUND_ID) {
+      // Preserve last visual color/carCount on platform when line is deleted
+      p.color = p.color || line.color;
+    }
+  }
+
+  delete project.lines[lineId];
+}
+
+/** Group selected platforms into a new Station + LineNode(s) */
+export function groupPlatformsIntoStation(
+  project: RailLineProject,
+  platformIds: EntityId[],
+  stationName?: string,
+): EntityId | null {
+  const validPlatforms = platformIds
+    .map((id) => project.platforms[id])
+    .filter((p): p is PlatformEntity => Boolean(p));
+  if (validPlatforms.length === 0) return null;
+
+  const stationId = allocId(project);
+  project.stations[stationId] = {
+    id: stationId,
+    name: stationName ?? `车站 ${stationId}`,
+    labelOffset: { x: 0, y: -4 },
+    notes: [],
+  };
+
+  for (const p of validPlatforms) {
+    if (p.lineNodeId === UNBOUND_ID) {
+      const lnId = allocId(project);
+      project.lineNodes[lnId] = {
+        id: lnId,
+        stationId,
+        lineId: UNBOUND_ID,
+      };
+      p.lineNodeId = lnId;
+    } else {
+      const ln = project.lineNodes[p.lineNodeId];
+      if (ln) ln.stationId = stationId;
+    }
+  }
+
+  return stationId;
+}

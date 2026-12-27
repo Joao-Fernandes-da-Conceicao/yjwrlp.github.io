@@ -1,24 +1,17 @@
 import { RailLineProject } from '../schema/types';
+import {
+  parseProjectFromFileContent,
+  serializeSaveEnvelope,
+} from '../storage/saveSystem';
 
-/** Serialize project JSON cleanly for offline save/load */
+/** Serialize project JSON wrapped in versioned SaveEnvelope for offline save/load */
 export function serializeProjectJSON(project: RailLineProject): string {
-  return JSON.stringify(project, null, 2);
+  return serializeSaveEnvelope(project);
 }
 
-/** Parse and minimally validate a project JSON file */
-export function parseProjectJSON(raw: string): RailLineProject {
-  const parsed = JSON.parse(raw) as Partial<RailLineProject>;
-  if (
-    !parsed ||
-    typeof parsed !== 'object' ||
-    !parsed.settings ||
-    !parsed.platforms ||
-    !parsed.trackNodes ||
-    !parsed.trackEdges
-  ) {
-    throw new Error('无效的配线图工程文件格式');
-  }
-  return parsed as RailLineProject;
+/** Parse, validate, and sanitize a JSON or embedded-SVG project file */
+export function parseProjectJSON(raw: string, filename = ''): RailLineProject {
+  return parseProjectFromFileContent(raw, filename).project;
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
@@ -34,9 +27,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 /**
  * Clone the live SVG element, strip editor-only layers (grid, handles, selection overlays),
- * crop tightly to the content bounding box, and return standalone vector SVG markup.
+ * crop tightly to the content bounding box, optionally embed editable project JSON in <metadata>,
+ * and return standalone vector SVG markup.
  */
-export function buildCleanSvgMarkup(svgElement: SVGSVGElement): {
+export function buildCleanSvgMarkup(
+  svgElement: SVGSVGElement,
+  projectForMetadata?: RailLineProject,
+): {
   markup: string;
   width: number;
   height: number;
@@ -84,13 +81,25 @@ export function buildCleanSvgMarkup(svgElement: SVGSVGElement): {
   bg.setAttribute('fill', '#ffffff');
   clone.insertBefore(bg, clone.firstChild);
 
+  // Embed editable project save inside standard SVG <metadata> so the SVG can be dragged back to re-edit!
+  if (projectForMetadata) {
+    const meta = document.createElementNS('http://www.w3.org/2000/svg', 'metadata');
+    meta.setAttribute('data-yjw-rlp-project', 'true');
+    meta.textContent = serializeSaveEnvelope(projectForMetadata);
+    clone.insertBefore(meta, clone.firstChild);
+  }
+
   const serializer = new XMLSerializer();
   const markup = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(clone);
   return { markup, width: Math.ceil(width), height: Math.ceil(height) };
 }
 
-export function exportSvgFile(svgElement: SVGSVGElement, filename: string): void {
-  const { markup } = buildCleanSvgMarkup(svgElement);
+export function exportSvgFile(
+  svgElement: SVGSVGElement,
+  filename: string,
+  projectForMetadata?: RailLineProject,
+): void {
+  const { markup } = buildCleanSvgMarkup(svgElement, projectForMetadata);
   const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
   downloadBlob(blob, filename);
 }

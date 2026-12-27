@@ -1,12 +1,16 @@
 import React, { useRef } from 'react';
 import {
+  BookOpen,
+  Check,
   Download,
   FileJson,
   FolderOpen,
   Grid3X3,
   Hand,
+  HardDrive,
   Image,
   Link2,
+  Loader2,
   MousePointer2,
   PlusSquare,
   Redo2,
@@ -17,7 +21,6 @@ import {
   Trash2,
   Undo2,
   Wrench,
-  BookOpen,
 } from 'lucide-react';
 import { useEditorStore, FacilityPreset } from '../../store/useEditorStore';
 import { StationTemplateKind } from '../../core/macros/templates';
@@ -73,6 +76,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const showGrid = useEditorStore((s) => s.showGrid);
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
+  const saveStatus = useEditorStore((s) => s.saveStatus);
+  const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
+  const saveSlotsCount = useEditorStore((s) => s.saveSlots.length);
 
   const setTool = useEditorStore((s) => s.setTool);
   const setStationPreset = useEditorStore((s) => s.setStationPreset);
@@ -91,17 +97,20 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const toggleLegend = useEditorStore((s) => s.toggleLegend);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
   const loadProject = useEditorStore((s) => s.loadProject);
+  const setSaveModalOpen = useEditorStore((s) => s.setSaveModalOpen);
+  const flushAutoSave = useEditorStore((s) => s.flushAutoSave);
   const resetToDemo = useEditorStore((s) => s.resetToDemo);
   const resetToBlank = useEditorStore((s) => s.resetToBlank);
   const showToast = useEditorStore((s) => s.showToast);
 
   const handleSaveJson = () => {
+    flushAutoSave();
     const json = serializeProjectJSON(project);
     downloadBlob(
       new Blob([json], { type: 'application/json;charset=utf-8' }),
       `${project.title || 'rail-map'}.json`,
     );
-    showToast('已导出工程 JSON 文件');
+    showToast('已同步本地存档并导出 JSON 文件');
   };
 
   const handleLoadJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -110,8 +119,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = parseProjectJSON(String(reader.result ?? ''));
-        loadProject(parsed);
+        const parsed = parseProjectJSON(String(reader.result ?? ''), file.name);
+        loadProject(parsed, false);
       } catch (err) {
         showToast(err instanceof Error ? err.message : '导入失败');
       }
@@ -122,8 +131,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
 
   const handleExportSvg = () => {
     if (!svgRef.current) return;
-    exportSvgFile(svgRef.current, `${project.title || 'rail-map'}.svg`);
-    showToast('已导出无损矢量 SVG');
+    exportSvgFile(svgRef.current, `${project.title || 'rail-map'}.svg`, project);
+    showToast('已导出无损矢量 SVG（内嵌工程元数据，可拖回继续编辑）');
   };
 
   const handleExportPng = async () => {
@@ -263,26 +272,46 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
 
           <div className="h-5 w-px bg-slate-200 mx-0.5" />
 
+          {/* Local Save Manager & Live Auto-Save Status */}
+          <button
+            onClick={() => setSaveModalOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer"
+            title={
+              lastSavedAt
+                ? `上次自动保存：${new Date(lastSavedAt).toLocaleTimeString()}（点击管理全部本地存档）`
+                : '管理本地 localStorage 存档'
+            }
+          >
+            {saveStatus === 'saving' ? (
+              <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+            ) : saveStatus === 'error' ? (
+              <HardDrive className="w-3.5 h-3.5 text-rose-600" />
+            ) : (
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
+            )}
+            <span>存档 ({saveSlotsCount})</span>
+          </button>
+
           <button
             onClick={handleSaveJson}
             className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
-            title="保存工程 JSON"
+            title="导出可分享/备份的工程 JSON 文件"
           >
             <FileJson className="w-3.5 h-3.5" />
-            <span>保存</span>
+            <span>导出JSON</span>
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
-            title="打开工程 JSON"
+            title="导入 .json 存档或内嵌工程数据的 .svg 文件"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>打开</span>
+            <span>导入</span>
           </button>
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json"
+            accept=".json,.svg"
             className="hidden"
             onChange={handleLoadJson}
           />

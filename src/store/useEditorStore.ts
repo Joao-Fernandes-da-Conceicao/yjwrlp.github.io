@@ -52,6 +52,14 @@ import {
   upgradeIslandToSpanish,
 } from '../core/macros/templates';
 import { createDemoProject } from '../presets/demoProject';
+import {
+  deleteLocalSlot,
+  generateSlotId,
+  loadInitialWorkspaceFromStorage,
+  loadProjectFromLocalSlot,
+  saveProjectToLocalSlot,
+  SaveSlotMeta,
+} from '../core/storage/saveSystem';
 
 export type EditorTool =
   | 'select'
@@ -123,6 +131,13 @@ interface EditorStore {
   lastBindReport: AutoBindReport | null;
   toastMessage: string | null;
 
+  // Local persistence & multi-slot save system
+  activeSlotId: string;
+  saveSlots: SaveSlotMeta[];
+  lastSavedAt: number | null;
+  saveStatus: 'saved' | 'saving' | 'error';
+  isSaveModalOpen: boolean;
+
   // UI state setters
   setTool: (tool: EditorTool) => void;
   setStationPreset: (preset: StationTemplateKind) => void;
@@ -158,11 +173,18 @@ interface EditorStore {
   redo: () => void;
   pushHistorySnapshot: () => void;
 
-  // Project lifecycle
-  loadProject: (project: RailLineProject) => void;
+  // Project lifecycle & local save slots
+  loadProject: (project: RailLineProject, intoNewSlot?: boolean) => void;
   resetToDemo: () => void;
   resetToBlank: () => void;
   updateProjectTitle: (title: string) => void;
+  markDirtyForAutosave: () => void;
+  flushAutoSave: () => boolean;
+  setSaveModalOpen: (open: boolean) => void;
+  switchSaveSlot: (slotId: string) => void;
+  createSaveSlot: (kind: 'blank' | 'demo') => void;
+  duplicateSaveSlot: (slotId: string) => void;
+  removeSaveSlot: (slotId: string) => void;
 
   // High-level editing commands
   placeStationAt: (gx: number, gy: number) => void;
@@ -271,19 +293,28 @@ function mutateWithHistory(
       project: nextProject,
       past: nextPast,
       future: [],
+      saveStatus: 'saving',
     };
   });
 }
 
 export const useEditorStore = create<EditorStore>((set, get) => {
-  const demo = createDemoProject();
-  const firstLineId = Number(Object.keys(demo.lines)[0] ?? UNBOUND_ID);
-  const secondLineId = Number(Object.keys(demo.lines)[3] ?? Object.keys(demo.lines)[1] ?? UNBOUND_ID);
+  const initial = loadInitialWorkspaceFromStorage();
+  const demo = initial.project;
+  const lineKeys = Object.keys(demo.lines);
+  const firstLineId = Number(lineKeys[0] ?? UNBOUND_ID);
+  const secondLineId = Number(lineKeys[3] ?? lineKeys[1] ?? UNBOUND_ID);
 
   return {
     project: demo,
     past: [],
     future: [],
+
+    activeSlotId: initial.slotId,
+    saveSlots: initial.slots,
+    lastSavedAt: initial.savedAt,
+    saveStatus: 'saved',
+    isSaveModalOpen: false,
 
     tool: 'select',
     stationPreset: 'island',
@@ -389,6 +420,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           past: s.past.slice(0, -1),
           future: [s.project, ...s.future].slice(0, MAX_HISTORY),
           selection: null,
+          saveStatus: 'saving',
           toastMessage: '已撤销',
         };
       }),
@@ -402,6 +434,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           past: [...s.past, s.project].slice(-MAX_HISTORY),
           future: s.future.slice(1),
           selection: null,
+          saveStatus: 'saving',
           toastMessage: '已重做',
         };
       }),
@@ -410,37 +443,188 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       set((s) => ({
         past: [...s.past.slice(-(MAX_HISTORY - 1)), s.project],
         future: [],
+        saveStatus: 'saving',
       })),
 
-    loadProject: (project) =>
+    markDirtyForAutosave: () => set({ saveStatus: 'saving' }),
+
+    flushAutoSave: () => {
+      const s = get();
+      const res = saveProjectToLocalSlot(s.activeSlotId, s.project, true);
+      if (res.ok) {
+        set({
+          saveStatus: 'saved',
+          lastSavedAt: res.savedAt,
+          saveSlots: res.slots,
+        });
+        return true;
+      }
+      set({
+        saveStatus: 'error',
+        toastMessage: res.error ?? '本地自动保存失败',
+      });
+      return false;
+    },
+
+    setSaveModalOpen: (isSaveModalOpen) => set({ isSaveModalOpen }),
+
+    loadProject: (project, intoNewSlot = false) => {
+      const slotId = intoNewSlot ? generateSlotId() : get().activeSlotId;
+      const res = saveProjectToLocalSlot(slotId, project, true);
+      const firstId = Number(Object.keys(project.lines)[0] ?? UNBOUND_ID);
       set({
         project,
+        activeSlotId: slotId,
+        saveSlots: res.slots,
+        lastSavedAt: res.ok ? res.savedAt : get().lastSavedAt,
+        saveStatus: res.ok ? 'saved' : 'error',
         past: [],
         future: [],
         selection: null,
+        activeLineId: firstId,
+        activeColor: project.lines[firstId]?.color ?? '#1d6fd6',
+        activeCarCount: project.lines[firstId]?.carCount ?? 6,
         lastBindReport: null,
-        toastMessage: `已加载工程：${project.title}`,
-      }),
+        toastMessage: `已加载并保存工程：${project.title}`,
+      });
+    },
+
+    switchSaveSlot: (slotId) => {
+      // Flush current edits before switching slots
+      get().flushAutoSave();
+      const loaded = loadProjectFromLocalSlot(slotId);
+      if (!loaded) {
+        set({ toastMessage: '读取该本地存档失败' });
+        return;
+      }
+      const firstId = Number(Object.keys(loaded.project.lines)[0] ?? UNBOUND_ID);
+      set({
+        project: loaded.project,
+        activeSlotId: slotId,
+        past: [],
+        future: [],
+        selection: null,
+        activeLineId: firstId,
+        activeColor: loaded.project.lines[firstId]?.color ?? '#1d6fd6',
+        activeCarCount: loaded.project.lines[firstId]?.carCount ?? 6,
+        saveStatus: 'saved',
+        isSaveModalOpen: false,
+        toastMessage: `已切换至存档：${loaded.project.title}`,
+      });
+    },
+
+    createSaveSlot: (kind) => {
+      get().flushAutoSave();
+      const nextProj =
+        kind === 'demo'
+          ? createDemoProject()
+          : createEmptyProject(`新建配线图 ${get().saveSlots.length + 1}`);
+      const slotId = generateSlotId();
+      const res = saveProjectToLocalSlot(slotId, nextProj, true);
+      const firstId = Number(Object.keys(nextProj.lines)[0] ?? UNBOUND_ID);
+      set({
+        project: nextProj,
+        activeSlotId: slotId,
+        saveSlots: res.slots,
+        lastSavedAt: res.ok ? res.savedAt : null,
+        saveStatus: res.ok ? 'saved' : 'error',
+        past: [],
+        future: [],
+        selection: null,
+        activeLineId: firstId,
+        activeColor: nextProj.lines[firstId]?.color ?? '#1d6fd6',
+        activeCarCount: nextProj.lines[firstId]?.carCount ?? 6,
+        viewport:
+          kind === 'demo'
+            ? { panX: 30, panY: 56, zoom: 0.62 }
+            : { panX: 180, panY: 160, zoom: 1 },
+        isSaveModalOpen: false,
+        toastMessage: `已新建本地存档：${nextProj.title}`,
+      });
+    },
+
+    duplicateSaveSlot: (slotId) => {
+      if (slotId === get().activeSlotId) get().flushAutoSave();
+      const loaded = loadProjectFromLocalSlot(slotId);
+      if (!loaded) return;
+      const copy = loaded.project;
+      copy.title = `${copy.title} (副本)`;
+      const newSlotId = generateSlotId();
+      const res = saveProjectToLocalSlot(newSlotId, copy, false);
+      set({
+        saveSlots: res.slots,
+        toastMessage: `已复制存档快照：${copy.title}`,
+      });
+    },
+
+    removeSaveSlot: (slotId) => {
+      const s = get();
+      const del = deleteLocalSlot(slotId);
+      if (slotId !== s.activeSlotId) {
+        set({ saveSlots: del.slots, toastMessage: '已删除该本地存档' });
+        return;
+      }
+      if (del.nextActiveSlotId) {
+        const loaded = loadProjectFromLocalSlot(del.nextActiveSlotId);
+        if (loaded) {
+          const firstId = Number(Object.keys(loaded.project.lines)[0] ?? UNBOUND_ID);
+          set({
+            project: loaded.project,
+            activeSlotId: del.nextActiveSlotId,
+            saveSlots: del.slots,
+            past: [],
+            future: [],
+            selection: null,
+            activeLineId: firstId,
+            activeColor: loaded.project.lines[firstId]?.color ?? '#1d6fd6',
+            toastMessage: `已删除当前存档并切换至：${loaded.project.title}`,
+          });
+          return;
+        }
+      }
+      // Deleted the very last slot -> create a fresh blank slot automatically
+      const fresh = createEmptyProject('新建配线图');
+      const freshId = generateSlotId();
+      const res = saveProjectToLocalSlot(freshId, fresh, true);
+      set({
+        project: fresh,
+        activeSlotId: freshId,
+        saveSlots: res.slots,
+        past: [],
+        future: [],
+        selection: null,
+        activeLineId: UNBOUND_ID,
+        toastMessage: '已清空最后一个存档并创建空白工程',
+      });
+    },
 
     resetToDemo: () => {
       const fresh = createDemoProject();
       const firstId = Number(Object.keys(fresh.lines)[0] ?? UNBOUND_ID);
+      const res = saveProjectToLocalSlot(get().activeSlotId, fresh, true);
       set({
         project: fresh,
+        saveSlots: res.slots,
+        lastSavedAt: res.ok ? res.savedAt : null,
+        saveStatus: res.ok ? 'saved' : 'error',
         past: [],
         future: [],
         selection: null,
         activeLineId: firstId,
         activeColor: fresh.lines[firstId]?.color ?? '#1d6fd6',
         viewport: { panX: 30, panY: 56, zoom: 0.62 },
-        toastMessage: '已重置为大湾区示范图',
+        toastMessage: '已重置当前存档为大湾区示范图',
       });
     },
 
     resetToBlank: () => {
       const blank = createEmptyProject('新建配线图');
+      const res = saveProjectToLocalSlot(get().activeSlotId, blank, true);
       set({
         project: blank,
+        saveSlots: res.slots,
+        lastSavedAt: res.ok ? res.savedAt : null,
+        saveStatus: res.ok ? 'saved' : 'error',
         past: [],
         future: [],
         selection: null,
@@ -448,7 +632,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         activeColor: '#1d6fd6',
         activeCarCount: 6,
         viewport: { panX: 180, panY: 160, zoom: 1 },
-        toastMessage: '已创建空白画布（当前为游离画笔 lineId = 0）',
+        toastMessage: '已清空当前存档为空白画布（游离画笔 lineId = 0）',
       });
     },
 
@@ -613,6 +797,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         project: produce(state.project, (draft) => {
           movePlatformsByGridDelta(draft, platformIds, dx, dy);
         }),
+        saveStatus: 'saving',
       }));
     },
 
@@ -624,6 +809,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           node.x = snapInt(gx);
           node.y = snapInt(gy);
         }),
+        saveStatus: 'saving',
       }));
     },
 

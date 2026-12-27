@@ -1,13 +1,16 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { TopToolbar } from './components/toolbar/TopToolbar';
 import { LeftSidebar } from './components/sidebar/LeftSidebar';
 import { RightInspector } from './components/inspector/RightInspector';
 import { RailCanvas } from './components/canvas/RailCanvas';
+import { SaveManagerModal } from './components/dialogs/SaveManagerModal';
 import { useEditorStore } from './store/useEditorStore';
 import { UNBOUND_ID } from './core/schema/types';
+import { parseProjectFromFileContent } from './core/storage/saveSystem';
 
 export const App: React.FC = () => {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const cursorGrid = useEditorStore((s) => s.cursorGrid);
   const viewport = useEditorStore((s) => s.viewport);
@@ -15,6 +18,8 @@ export const App: React.FC = () => {
   const activeColor = useEditorStore((s) => s.activeColor);
   const activeCarCount = useEditorStore((s) => s.activeCarCount);
   const project = useEditorStore((s) => s.project);
+  const saveStatus = useEditorStore((s) => s.saveStatus);
+  const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const toastMessage = useEditorStore((s) => s.toastMessage);
 
   const setTool = useEditorStore((s) => s.setTool);
@@ -25,6 +30,35 @@ export const App: React.FC = () => {
   const flipPortalNode = useEditorStore((s) => s.flipPortalNode);
   const resetViewport = useEditorStore((s) => s.resetViewport);
   const showToast = useEditorStore((s) => s.showToast);
+  const flushAutoSave = useEditorStore((s) => s.flushAutoSave);
+  const loadProject = useEditorStore((s) => s.loadProject);
+
+  // Debounced auto-save to localStorage whenever project changes
+  useEffect(() => {
+    if (saveStatus !== 'saving') return;
+    const timer = window.setTimeout(() => {
+      flushAutoSave();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [project, saveStatus, flushAutoSave]);
+
+  // Synchronous flush on page unload / tab hide so refreshing never loses recent edits
+  useEffect(() => {
+    const flushNow = () => {
+      if (useEditorStore.getState().saveStatus === 'saving') {
+        useEditorStore.getState().flushAutoSave();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Auto-dismiss toast notifications
   useEffect(() => {
@@ -46,6 +80,11 @@ export const App: React.FC = () => {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (flushAutoSave()) showToast('已立即保存至浏览器本地存档');
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -74,13 +113,58 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setTool, cycleRoutingBias, undo, redo, deleteSelection, flipPortalNode]);
+  }, [
+    setTool,
+    cycleRoutingBias,
+    undo,
+    redo,
+    deleteSelection,
+    flipPortalNode,
+    flushAutoSave,
+    showToast,
+  ]);
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+      setIsDraggingFile(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget === e.target) setIsDraggingFile(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const res = parseProjectFromFileContent(
+          String(reader.result ?? ''),
+          file.name,
+        );
+        loadProject(res.project, true);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '拖入文件解析失败');
+      }
+    };
+    reader.readAsText(file);
+  };
 
   const activeLine =
     activeLineId !== UNBOUND_ID ? project.lines[activeLineId] : null;
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100">
+    <div
+      className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <TopToolbar svgRef={svgRef} />
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
@@ -92,6 +176,15 @@ export const App: React.FC = () => {
         {toastMessage && (
           <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-slate-900/92 text-white text-xs shadow-lg pointer-events-none">
             {toastMessage}
+          </div>
+        )}
+
+        {/* Drag-and-Drop Overlay */}
+        {isDraggingFile && (
+          <div className="absolute inset-0 z-40 bg-blue-600/15 backdrop-blur-[1px] border-2 border-dashed border-blue-500 flex items-center justify-center pointer-events-none">
+            <div className="bg-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-blue-700">
+              松开鼠标导入 .json 存档或内嵌工程的 .svg 文件（新建存档槽）
+            </div>
           </div>
         )}
       </div>
@@ -120,6 +213,16 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <span className="text-slate-500">
+            {saveStatus === 'saving'
+              ? '自动保存中...'
+              : saveStatus === 'error'
+                ? '本地保存失败'
+                : lastSavedAt
+                  ? `已自动保存 ${new Date(lastSavedAt).toLocaleTimeString()}`
+                  : '本地已就绪'}
+          </span>
+          <span className="text-slate-300">|</span>
           <span>
             站台 {Object.keys(project.platforms).length} · 股道{' '}
             {Object.keys(project.trackEdges).length} · 线路{' '}
@@ -134,6 +237,8 @@ export const App: React.FC = () => {
           </button>
         </div>
       </footer>
+
+      <SaveManagerModal />
     </div>
   );
 };

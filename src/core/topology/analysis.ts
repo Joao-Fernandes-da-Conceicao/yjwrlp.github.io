@@ -431,9 +431,10 @@ export function autoBindLinesByColorAndConnectivity(
       }
 
       const newId = allocId(project);
+      const displayOrder = Object.keys(project.lines).length + 1;
       const newLine: LineEntity = {
         id: newId,
-        name: `线路 ${newId}`,
+        name: `线路 ${displayOrder}`,
         color: compColor,
         carCount: bestCars,
         defaultStyle: 'solid',

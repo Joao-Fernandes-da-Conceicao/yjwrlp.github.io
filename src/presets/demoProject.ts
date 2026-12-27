@@ -223,11 +223,11 @@ export function createDemoProject(): RailLineProject {
   // Attach lower LineNode to the same Station + add descriptive note
   if (stackedTop.stationId !== UNBOUND_ID && stackedBot.lineNodeIds[0]) {
     project.lineNodes[stackedBot.lineNodeIds[0]].stationId = stackedTop.stationId;
-    project.stations[stackedTop.stationId].labelOffset = { x: 0, y: -5 };
+    project.stations[stackedTop.stationId].labelOffset = { x: 0, y: -4.2 };
     project.stations[stackedTop.stationId].hubFrame = {
       enabled: true,
       title: '叠落换乘枢纽',
-      paddingGrids: 2,
+      paddingGrids: 3.5,
     };
     project.stations[stackedTop.stationId].notes.push({
       id: allocId(project),

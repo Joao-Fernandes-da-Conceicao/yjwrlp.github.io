@@ -156,22 +156,31 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     return s;
   }, [selection]);
 
-  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-    e.preventDefault();
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  // Use native non-passive wheel listener to prevent browser scroll without console warnings
+  React.useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const nextZoom = Math.max(0.2, Math.min(3.5, viewport.zoom * factor));
-    const ratio = nextZoom / viewport.zoom;
-    const nextPanX = mx - (mx - viewport.panX) * ratio;
-    const nextPanY = my - (my - viewport.panY) * ratio;
-
-    setViewport({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const vp = viewportRef.current;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZoom = Math.max(0.2, Math.min(3.5, vp.zoom * factor));
+      const ratio = nextZoom / vp.zoom;
+      setViewport({
+        zoom: nextZoom,
+        panX: mx - (mx - vp.panX) * ratio,
+        panY: my - (my - vp.panY) * ratio,
+      });
+    };
+    svg.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onNativeWheel);
+  }, [svgRef, setViewport]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     // Middle button, Space+Click, or Pan tool
@@ -426,7 +435,6 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         ref={svgRef}
         className="w-full h-full block"
         style={{ cursor: cursorStyle }}
-        onWheel={handleWheel}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}

@@ -309,7 +309,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     crossSeparatedBrush: false,
 
     selection: null,
-    viewport: { panX: 40, panY: 36, zoom: 0.92 },
+    viewport: { panX: 30, panY: 56, zoom: 0.62 },
     showGrid: true,
     showVirtualNodes: true,
     showLegend: true,
@@ -372,7 +372,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     },
     setViewport: (vp) =>
       set((s) => ({ viewport: { ...s.viewport, ...vp } })),
-    resetViewport: () => set({ viewport: { panX: 40, panY: 36, zoom: 0.92 } }),
+    resetViewport: () => set({ viewport: { panX: 30, panY: 56, zoom: 0.62 } }),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleVirtualNodes: () => set((s) => ({ showVirtualNodes: !s.showVirtualNodes })),
     toggleLegend: () => set((s) => ({ showLegend: !s.showLegend })),
@@ -432,7 +432,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         selection: null,
         activeLineId: firstId,
         activeColor: fresh.lines[firstId]?.color ?? '#1d6fd6',
-        viewport: { panX: 40, panY: 36, zoom: 0.92 },
+        viewport: { panX: 30, panY: 56, zoom: 0.62 },
         toastMessage: '已重置为大湾区示范图',
       });
     },

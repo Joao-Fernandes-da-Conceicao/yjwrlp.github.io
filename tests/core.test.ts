@@ -33,6 +33,7 @@ describe('Core integer-grid platform & track model', () => {
       id: lineId,
       name: '重庆5号线',
       color: '#00a0e9',
+      textColor: 'white',
       carCount: 7,
       defaultStyle: 'solid',
     };

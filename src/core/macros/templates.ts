@@ -4,6 +4,7 @@ import {
   CrossPlatformPair,
   EntityId,
   LineNodeEntity,
+  LineTextColor,
   OpacityMode,
   OrientationDeg,
   PlatformEntity,
@@ -48,6 +49,7 @@ export interface PlaceStationOptions {
   angle?: OrientationDeg;
   lineId?: SoftRefId;
   color?: string;
+  textColor?: LineTextColor;
   carCount?: number;
   stationName?: string;
   /** Whether to create a Station & LineNode wrapper (false = standalone unbound platforms with id 0) */
@@ -58,6 +60,7 @@ export interface PlaceStationOptions {
   /** Cross-platform second line options */
   lineBId?: SoftRefId;
   colorB?: string;
+  textColorB?: LineTextColor;
   carCountB?: number;
   alignment?: CrossPlatformAlignment;
   isSeparated?: boolean;
@@ -133,6 +136,7 @@ export function placeStationTemplate(
   const lineId = opts.lineId ?? UNBOUND_ID;
   const line = lineId !== UNBOUND_ID ? project.lines[lineId] : null;
   const color = line ? line.color : (opts.color ?? '#2563eb');
+  const textColor: LineTextColor = line ? line.textColor : (opts.textColor ?? 'white');
   const carCount = line ? line.carCount : (opts.carCount ?? 6);
   const style: TrackStyle = line ? line.defaultStyle : 'solid';
   const zLayer = opts.zLayer ?? -2;
@@ -177,6 +181,7 @@ export function placeStationTemplate(
       y: gy,
       angle,
       color,
+      textColor,
       carCount,
       isSeparated: opts.preset === 'separated_island' || Boolean(opts.isSeparated),
       opacityMode,
@@ -270,6 +275,7 @@ export function placeStationTemplate(
       y: gy,
       angle,
       color,
+      textColor,
       carCount,
       opacityMode,
       zLayer,
@@ -305,6 +311,7 @@ export function placeStationTemplate(
       y: gy,
       angle,
       color,
+      textColor,
       carCount,
       isSeparated: Boolean(opts.isSeparated),
       opacityMode,
@@ -379,6 +386,7 @@ export function placeStationTemplate(
     const lineBId = opts.lineBId ?? UNBOUND_ID;
     const lineB = lineBId !== UNBOUND_ID ? project.lines[lineBId] : null;
     const colorB = lineB ? lineB.color : (opts.colorB ?? '#ea580c');
+    const textColorB: LineTextColor = lineB ? lineB.textColor : (opts.textColorB ?? 'white');
     const carCountB = lineB ? lineB.carCount : (opts.carCountB ?? 7);
     const styleB: TrackStyle = lineB ? lineB.defaultStyle : 'solid';
 
@@ -400,6 +408,7 @@ export function placeStationTemplate(
       y: gy - n.y,
       angle,
       color,
+      textColor,
       carCount,
       opacityMode,
       zLayer,
@@ -423,6 +432,7 @@ export function placeStationTemplate(
       y: gy + n.y,
       angle,
       color: colorB,
+      textColor: textColorB,
       carCount: carCountB,
       opacityMode,
       zLayer,

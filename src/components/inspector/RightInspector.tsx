@@ -36,6 +36,7 @@ export const RightInspector: React.FC = () => {
   const selectTrackChain = useEditorStore((s) => s.selectTrackChain);
   const deleteSelection = useEditorStore((s) => s.deleteSelection);
   const updatePlatform = useEditorStore((s) => s.updatePlatform);
+  const updateLine = useEditorStore((s) => s.updateLine);
   const rotatePlatformTo = useEditorStore((s) => s.rotatePlatformTo);
   const updatePlatformSlot = useEditorStore((s) => s.updatePlatformSlot);
   const upgradePlatformToSpanish = useEditorStore((s) => s.upgradePlatformToSpanish);
@@ -365,6 +366,52 @@ export const RightInspector: React.FC = () => {
                   />
                 </label>
               </div>
+
+              {/* Interface text/arrow color: strictly white (default) or black */}
+              {(() => {
+                const boundLine =
+                  ln && ln.lineId !== UNBOUND_ID
+                    ? project.lines[ln.lineId]
+                    : null;
+                const currTc = boundLine
+                  ? boundLine.textColor
+                  : (p.textColor ?? 'white');
+                const setTc = (tc: 'white' | 'black') => {
+                  if (boundLine) updateLine(boundLine.id, { textColor: tc });
+                  else updatePlatform(p.id, { textColor: tc });
+                };
+                return (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">
+                      接口字体颜色{boundLine ? `（同步 ${boundLine.name}）` : ''}
+                    </span>
+                    <div className="grid grid-cols-2 rounded border border-slate-200 overflow-hidden bg-white shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setTc('white')}
+                        className={`px-2.5 py-1 text-[11px] cursor-pointer ${
+                          currTc === 'white'
+                            ? 'bg-slate-800 text-white font-medium'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        白色
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTc('black')}
+                        className={`px-2.5 py-1 text-[11px] cursor-pointer ${
+                          currTc === 'black'
+                            ? 'bg-slate-800 text-white font-medium'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        黑色
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Separated Island toggle (only relevant for island) */}
               {topo.derivedType === 'island' && (

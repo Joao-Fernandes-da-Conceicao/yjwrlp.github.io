@@ -2,6 +2,7 @@ import {
   CrossPlatformPair,
   EntityId,
   LineEntity,
+  LineTextColor,
   OrientationDeg,
   PlatformEntity,
   RailLineProject,
@@ -114,6 +115,16 @@ export function getPlatformEffectiveColor(
 ): string {
   const line = getPlatformLine(project, platform);
   return line ? line.color : platform.color;
+}
+
+/** Resolve effective platform slot text/arrow color: strictly 'white' (default) or 'black' */
+export function getPlatformEffectiveTextColor(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): LineTextColor {
+  const line = getPlatformLine(project, platform);
+  if (line) return line.textColor === 'black' ? 'black' : 'white';
+  return platform.textColor === 'black' ? 'black' : 'white';
 }
 
 export function getEdgeEffectiveColor(

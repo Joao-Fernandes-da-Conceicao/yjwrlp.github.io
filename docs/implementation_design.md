@@ -407,6 +407,7 @@ export interface LineEntity {
   name: string;
   subName?: string;       // 可选英文名 / 副标题（与 StationEntity.subName 一致）
   color: string;          // Hex 颜色
+  textColor: 'white' | 'black'; // 站台接口数字/箭头字体颜色，默认 'white'，浅色线路可切换为 'black'
   carCount: number;       // 编组节数（如 4, 6, 7, 8, 9），唯一决定站台显示长度（奇偶格均原生支持）
   defaultStyle: TrackStyle;
   meta?: {

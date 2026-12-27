@@ -11,6 +11,7 @@ import {
   getOrientationVectors,
   getPlatformAxialSpan,
   getPlatformEffectiveColor,
+  getPlatformEffectiveTextColor,
 } from '../../core/geometry/grid';
 import { derivePlatformTopology } from '../../core/topology/analysis';
 
@@ -22,21 +23,30 @@ function getOpacityValues(platform: PlatformEntity): {
   if (platform.opacityMode === 'transparent') {
     return {
       fillOpacity: 0,
-      strokeOpacity: 0.9,
+      strokeOpacity: 0.95,
       strokeDasharray: '4 2',
     };
   }
   if (platform.opacityMode === 'translucent') {
-    const op = platform.customOpacity ?? 0.36;
+    const op = platform.customOpacity ?? 0.55;
     return {
       fillOpacity: op,
-      strokeOpacity: 0.85,
+      strokeOpacity: 0.9,
     };
   }
   return {
-    fillOpacity: platform.customOpacity ?? 0.22,
+    fillOpacity: platform.customOpacity ?? 0.95,
     strokeOpacity: 1,
   };
+}
+
+function resolveSlotTextFill(
+  platform: PlatformEntity,
+  textColor: 'white' | 'black',
+): string {
+  // On hollow transparent platforms (no colored fill behind text), force black for legibility
+  if (platform.opacityMode === 'transparent') return '#000000';
+  return textColor === 'black' ? '#000000' : '#ffffff';
 }
 
 function renderSlotAnnotation(
@@ -45,7 +55,7 @@ function renderSlotAnnotation(
   startPx: number,
   endPx: number,
   yPx: number,
-  color: string,
+  textFill: string,
   fontSize: number,
 ) {
   if (slot.trackEdgeId === UNBOUND_ID) return null;
@@ -81,7 +91,8 @@ function renderSlotAnnotation(
       dominantBaseline="central"
       fontSize={fontSize}
       fontWeight={700}
-      fill={isClosed ? '#64748b' : color}
+      fill={textFill}
+      fillOpacity={isClosed ? 0.85 : 1}
       style={{ pointerEvents: 'none', userSelect: 'none' }}
     >
       {text}
@@ -104,6 +115,10 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
     const topo = derivePlatformTopology(project, platform);
     const span = getPlatformAxialSpan(project, platform);
     const color = getPlatformEffectiveColor(project, platform);
+    const textFill = resolveSlotTextFill(
+      platform,
+      getPlatformEffectiveTextColor(project, platform),
+    );
     const op = getOpacityValues(platform);
 
     const cx = platform.x * gridCellPx + (platform.visualOffsetPx?.x ?? 0);
@@ -238,7 +253,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
           />
         )}
 
-        {/* Slot A & Slot B numbers / direction arrows / alight-only / X */}
+        {/* Slot A & Slot B numbers / direction arrows / alight-only / X (strictly black or white) */}
         {isIsland ? (
           <>
             {renderSlotAnnotation(
@@ -247,7 +262,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               startPx,
               endPx,
               showSeparated ? -halfH + stripH / 2 : -halfH * 0.48,
-              color,
+              textFill,
               fontSize,
             )}
             {renderSlotAnnotation(
@@ -256,7 +271,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               startPx,
               endPx,
               showSeparated ? halfH - stripH / 2 : halfH * 0.48,
-              color,
+              textFill,
               fontSize,
             )}
           </>
@@ -268,7 +283,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               startPx,
               endPx,
               0,
-              color,
+              textFill,
               fontSize,
             )}
             {renderSlotAnnotation(
@@ -277,7 +292,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               startPx,
               endPx,
               0,
-              color,
+              textFill,
               fontSize,
             )}
           </>
@@ -361,6 +376,14 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
     const spanB = getPlatformAxialSpan(project, pB);
     const colorA = getPlatformEffectiveColor(project, pA);
     const colorB = getPlatformEffectiveColor(project, pB);
+    const textFillA = resolveSlotTextFill(
+      pA,
+      getPlatformEffectiveTextColor(project, pA),
+    );
+    const textFillB = resolveSlotTextFill(
+      pB,
+      getPlatformEffectiveTextColor(project, pB),
+    );
     const opA = getOpacityValues(pA);
     const opB = getOpacityValues(pB);
 
@@ -457,7 +480,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             startAPx,
             endAPx,
             -halfH + stripH / 2,
-            colorA,
+            textFillA,
             9.5,
           )}
         </g>
@@ -493,7 +516,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             startBPx,
             endBPx,
             halfH - stripH / 2,
-            colorB,
+            textFillB,
             9.5,
           )}
         </g>
@@ -505,8 +528,9 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             y1={0}
             x2={overlapEnd - 1}
             y2={0}
-            stroke="#475569"
-            strokeWidth={1}
+            stroke="#ffffff"
+            strokeOpacity={0.85}
+            strokeWidth={1.1}
             strokeDasharray={pair.seamStyle === 'dashed' ? '3 2' : undefined}
             style={{ pointerEvents: 'none' }}
           />

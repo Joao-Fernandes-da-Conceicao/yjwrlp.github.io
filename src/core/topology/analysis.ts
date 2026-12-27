@@ -432,10 +432,16 @@ export function autoBindLinesByColorAndConnectivity(
 
       const newId = allocId(project);
       const displayOrder = Object.keys(project.lines).length + 1;
+      const firstPlatTextColor =
+        compPlatformIds.length > 0 &&
+        project.platforms[compPlatformIds[0]]?.textColor === 'black'
+          ? 'black'
+          : 'white';
       const newLine: LineEntity = {
         id: newId,
         name: `线路 ${displayOrder}`,
         color: compColor,
+        textColor: firstPlatTextColor,
         carCount: bestCars,
         defaultStyle: 'solid',
         meta: { category: 'metro' },

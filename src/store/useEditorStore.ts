@@ -8,6 +8,7 @@ import {
   EntityId,
   LineEntity,
   LineNodeEntity,
+  LineTextColor,
   OrientationDeg,
   PlatformEntity,
   RailLineProject,
@@ -113,6 +114,7 @@ interface EditorStore {
 
   activeLineId: SoftRefId;
   activeColor: string;
+  activeTextColor: LineTextColor;
   activeCarCount: number;
 
   activeLineBId: SoftRefId;
@@ -151,6 +153,7 @@ interface EditorStore {
   setFacilityPreset: (preset: FacilityPreset) => void;
   setActiveLine: (lineId: SoftRefId) => void;
   setActiveColor: (color: string) => void;
+  setActiveTextColor: (tc: LineTextColor) => void;
   setActiveCarCount: (cars: number) => void;
   setActiveLineB: (lineId: SoftRefId) => void;
   setActiveColorB: (color: string) => void;
@@ -201,6 +204,7 @@ interface EditorStore {
     carCount: number,
     trainTypeLabel?: string,
     subName?: string,
+    textColor?: LineTextColor,
   ) => EntityId;
   updateLine: (lineId: EntityId, patch: Partial<Omit<LineEntity, 'id'>>) => void;
   removeLine: (lineId: EntityId) => void;
@@ -213,6 +217,7 @@ interface EditorStore {
         | 'x'
         | 'y'
         | 'color'
+        | 'textColor'
         | 'carCount'
         | 'overrideCarCount'
         | 'isSeparated'
@@ -337,6 +342,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     activeLineId: firstLineId,
     activeColor: demo.lines[firstLineId]?.color ?? '#1d6fd6',
+    activeTextColor: demo.lines[firstLineId]?.textColor ?? 'white',
     activeCarCount: demo.lines[firstLineId]?.carCount ?? 6,
 
     activeLineBId: secondLineId,
@@ -376,10 +382,12 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         return {
           activeLineId: lineId,
           activeColor: line ? line.color : s.activeColor,
+          activeTextColor: line ? line.textColor : s.activeTextColor,
           activeCarCount: line ? line.carCount : s.activeCarCount,
         };
       }),
     setActiveColor: (activeColor) => set({ activeColor }),
+    setActiveTextColor: (activeTextColor) => set({ activeTextColor }),
     setActiveCarCount: (activeCarCount) =>
       set({ activeCarCount: Math.max(1, Math.min(24, Math.round(activeCarCount))) }),
     setActiveLineB: (lineId) =>
@@ -658,6 +666,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           angle: s.placeOrientation,
           lineId: s.activeLineId,
           color: s.activeColor,
+          textColor: s.activeTextColor,
           carCount: s.activeCarCount,
           createStation: s.placeCreateStation,
           zLayer: s.trackElevationBrush,
@@ -855,7 +864,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       set({ selection: null });
     },
 
-    createLine: (name, color, carCount, trainTypeLabel, subName) => {
+    createLine: (name, color, carCount, trainTypeLabel, subName, textColor = 'white') => {
       let newId: EntityId = 0;
       mutateWithHistory(set, (draft) => {
         newId = allocId(draft);
@@ -864,12 +873,18 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           name: name.trim() || `线路 ${newId}`,
           subName: subName?.trim() || undefined,
           color,
+          textColor,
           carCount: Math.max(1, Math.min(24, Math.round(carCount))),
           defaultStyle: 'solid',
           meta: { trainTypeLabel, category: 'metro' },
         };
       });
-      set({ activeLineId: newId, activeColor: color, activeCarCount: carCount });
+      set({
+        activeLineId: newId,
+        activeColor: color,
+        activeTextColor: textColor,
+        activeCarCount: carCount,
+      });
       return newId;
     },
 
@@ -910,6 +925,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         if (patch.x !== undefined) p.x = snapInt(patch.x);
         if (patch.y !== undefined) p.y = snapInt(patch.y);
         if (patch.color !== undefined) p.color = patch.color;
+        if (patch.textColor !== undefined) p.textColor = patch.textColor;
         if (patch.carCount !== undefined) {
           p.carCount = Math.max(1, Math.min(24, Math.round(patch.carCount)));
         }

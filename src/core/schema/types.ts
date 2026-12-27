@@ -15,6 +15,8 @@ export type OpacityMode = 'solid' | 'translucent' | 'transparent';
 export type TrackStyle = 'solid' | 'dashed' | 'dotted';
 export type BoardingMode = 'both' | 'board_only' | 'alight_only' | 'closed';
 export type CrossPlatformAlignment = 'align_a' | 'center' | 'align_b';
+/** Strictly black or white text for platform slot labels & arrows (default 'white') */
+export type LineTextColor = 'white' | 'black';
 
 export type TrackNodeKind =
   | 'endpoint'
@@ -44,6 +46,8 @@ export interface LineEntity {
   /** Optional English name / subtitle (e.g. 'Line 1', 'East Rail Line'), matching StationEntity.subName */
   subName?: string;
   color: string;
+  /** Platform slot text/arrow color: strictly 'white' (default) or 'black' (friendly for light-colored lines) */
+  textColor: LineTextColor;
   /** Number of cars (e.g. 4, 6, 7, 8, 9) — solely drives platform display length */
   carCount: number;
   defaultStyle: TrackStyle;
@@ -112,6 +116,8 @@ export interface PlatformEntity {
   angle: OrientationDeg;
   /** Own color used when unbound (or before one-click line binding) */
   color: string;
+  /** Own text color ('white' | 'black', default 'white') used when unbound; inherits Line.textColor when bound */
+  textColor?: LineTextColor;
   /** Own car count used when unbound (default 6) */
   carCount: number;
   /** Optional per-platform override when bound to a line */

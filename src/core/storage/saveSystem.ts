@@ -140,6 +140,13 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
     warnings.push(`已自动修正 nextId 为 ${project.nextId}`);
   }
 
+  // Ensure all lines have valid textColor ('white' | 'black', default 'white')
+  for (const ln of Object.values(project.lines)) {
+    if (ln.textColor !== 'white' && ln.textColor !== 'black') {
+      ln.textColor = 'white';
+    }
+  }
+
   // Enforce strict integer coordinates & clean dangling soft refs back to 0 (UNBOUND_ID)
   let snappedCoords = 0;
   let cleanedRefs = 0;

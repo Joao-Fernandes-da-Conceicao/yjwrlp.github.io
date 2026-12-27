@@ -8,7 +8,7 @@ import {
   Trash2,
   Unlink,
 } from 'lucide-react';
-import { UNBOUND_ID } from '../../core/schema/types';
+import { LineTextColor, UNBOUND_ID } from '../../core/schema/types';
 import { useEditorStore } from '../../store/useEditorStore';
 import { METRO_COLOR_PRESETS } from '../../presets/palettes';
 
@@ -17,12 +17,14 @@ export const LeftSidebar: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [newSubName, setNewSubName] = useState('');
   const [newColor, setNewColor] = useState('#15803d');
+  const [newTextColor, setNewTextColor] = useState<LineTextColor>('white');
   const [newCars, setNewCars] = useState(6);
   const [newLabel, setNewLabel] = useState('');
 
   const project = useEditorStore((s) => s.project);
   const activeLineId = useEditorStore((s) => s.activeLineId);
   const activeColor = useEditorStore((s) => s.activeColor);
+  const activeTextColor = useEditorStore((s) => s.activeTextColor);
   const activeCarCount = useEditorStore((s) => s.activeCarCount);
   const activeLineBId = useEditorStore((s) => s.activeLineBId);
   const activeColorB = useEditorStore((s) => s.activeColorB);
@@ -35,6 +37,7 @@ export const LeftSidebar: React.FC = () => {
 
   const setActiveLine = useEditorStore((s) => s.setActiveLine);
   const setActiveColor = useEditorStore((s) => s.setActiveColor);
+  const setActiveTextColor = useEditorStore((s) => s.setActiveTextColor);
   const setActiveCarCount = useEditorStore((s) => s.setActiveCarCount);
   const setActiveLineB = useEditorStore((s) => s.setActiveLineB);
   const setActiveColorB = useEditorStore((s) => s.setActiveColorB);
@@ -64,10 +67,12 @@ export const LeftSidebar: React.FC = () => {
       newCars,
       newLabel || undefined,
       newSubName || undefined,
+      newTextColor,
     );
     setNewName('');
     setNewSubName('');
     setNewLabel('');
+    setNewTextColor('white');
   };
 
   return (
@@ -147,8 +152,24 @@ export const LeftSidebar: React.FC = () => {
                     className="w-12 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
                   />
                 </label>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveLine(UNBOUND_ID);
+                    setActiveTextColor(activeTextColor === 'white' ? 'black' : 'white');
+                  }}
+                  className="px-1.5 py-0.5 rounded border border-slate-300 text-[10px] font-bold cursor-pointer"
+                  style={{
+                    backgroundColor: activeColor,
+                    color: activeTextColor === 'black' ? '#000000' : '#ffffff',
+                  }}
+                  title="切换游离站台接口字体颜色（白色 / 黑色）"
+                >
+                  {activeTextColor === 'black' ? '黑字' : '白字'}
+                </button>
                 <span className="text-[11px] text-slate-400">
-                  → {activeCarCount}格长
+                  → {activeCarCount}格
                 </span>
               </div>
             </div>
@@ -291,6 +312,23 @@ export const LeftSidebar: React.FC = () => {
                           className="flex items-center gap-1 shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateLine(ln.id, {
+                                textColor:
+                                  ln.textColor === 'black' ? 'white' : 'black',
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded border border-slate-300/80 text-[10px] font-bold cursor-pointer"
+                            style={{
+                              backgroundColor: ln.color,
+                              color: ln.textColor === 'black' ? '#000000' : '#ffffff',
+                            }}
+                            title="点击切换线路接口字体颜色（白字 / 黑字，适配浅色线路）"
+                          >
+                            {ln.textColor === 'black' ? '黑' : '白'}
+                          </button>
                           <input
                             type="number"
                             min={1}
@@ -381,15 +419,41 @@ export const LeftSidebar: React.FC = () => {
                     max={20}
                     value={newCars}
                     onChange={(e) => setNewCars(Number(e.target.value))}
-                    className="w-12 px-1.5 py-1 border border-slate-200 rounded bg-white text-center"
+                    className="w-11 px-1 py-1 border border-slate-200 rounded bg-white text-center"
                   />
                 </label>
+                <div className="flex items-center rounded border border-slate-200 overflow-hidden bg-white shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setNewTextColor('white')}
+                    className={`px-2 py-1 text-[11px] cursor-pointer ${
+                      newTextColor === 'white'
+                        ? 'bg-slate-800 text-white font-medium'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="默认白色字体"
+                  >
+                    白字
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTextColor('black')}
+                    className={`px-2 py-1 text-[11px] cursor-pointer ${
+                      newTextColor === 'black'
+                        ? 'bg-slate-800 text-white font-medium'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="黑色字体（适合浅色线路）"
+                  >
+                    黑字
+                  </button>
+                </div>
                 <input
                   type="text"
-                  placeholder="图例车型(可选如7As)"
+                  placeholder="车型(如7As)"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
-                  className="flex-1 px-2 py-1 border border-slate-200 rounded bg-white min-w-0"
+                  className="flex-1 px-1.5 py-1 border border-slate-200 rounded bg-white min-w-0"
                 />
               </div>
               <div className="flex flex-wrap gap-1">
@@ -399,6 +463,7 @@ export const LeftSidebar: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setNewColor(preset.color);
+                      setNewTextColor(preset.textColor);
                       setNewCars(preset.defaultCars);
                       if (!newName) setNewName(preset.name.split(' / ')[0]);
                       if (!newSubName) setNewSubName(preset.subName);

@@ -156,12 +156,29 @@ describe('Core integer-grid platform & track model', () => {
     }
   });
 
-  it('creates integer 45° narrowing virtual nodes and upgrades virtual -> turnout on crossover insertion', () => {
+  it('creates 2 movable integer 45° narrowing virtual nodes and upgrades virtual -> turnout on crossover insertion', () => {
     const project = createEmptyProject();
-    const pts = computeOctilinearGridPoints({ x: 10, y: 8 }, { x: 20, y: 9 }, 'near_source');
-    expect(pts).toEqual([
+    const ptsNear = computeOctilinearGridPoints({ x: 10, y: 8 }, { x: 20, y: 9 }, 'near_source');
+    expect(ptsNear).toEqual([
       { x: 10, y: 8 },
-      { x: 11, y: 9 },
+      { x: 12, y: 8 },
+      { x: 13, y: 9 },
+      { x: 20, y: 9 },
+    ]);
+
+    const ptsMid = computeOctilinearGridPoints({ x: 10, y: 8 }, { x: 20, y: 9 }, 'midpoint');
+    expect(ptsMid).toEqual([
+      { x: 10, y: 8 },
+      { x: 14, y: 8 },
+      { x: 15, y: 9 },
+      { x: 20, y: 9 },
+    ]);
+
+    const ptsTarget = computeOctilinearGridPoints({ x: 10, y: 8 }, { x: 20, y: 9 }, 'near_target');
+    expect(ptsTarget).toEqual([
+      { x: 10, y: 8 },
+      { x: 17, y: 8 },
+      { x: 18, y: 9 },
       { x: 20, y: 9 },
     ]);
 

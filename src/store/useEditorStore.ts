@@ -293,10 +293,18 @@ interface EditorStore {
 
 const BIAS_ORDER: RoutingBias[] = [
   'near_source',
-  'throat_source',
+  'midpoint',
   'near_target',
   'direct',
 ];
+
+const BIAS_LABELS: Record<RoutingBias, string> = {
+  near_source: '出站弯折 (2节点)',
+  midpoint: '居中弯折 (2节点)',
+  near_target: '进站弯折 (2节点)',
+  throat_source: '出站咽喉 (2节点)',
+  direct: '直线',
+};
 
 function mutateWithHistory(
   set: (fn: (state: EditorStore) => Partial<EditorStore>) => void,
@@ -375,7 +383,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       set((s) => {
         const idx = BIAS_ORDER.indexOf(s.routingBias);
         const next = BIAS_ORDER[(idx + 1) % BIAS_ORDER.length];
-        return { routingBias: next, toastMessage: `路由拐向已切换：${next}` };
+        return { routingBias: next, toastMessage: `路由拐向已切换：${BIAS_LABELS[next]}` };
       }),
     setTrackStyleBrush: (trackStyleBrush) => set({ trackStyleBrush }),
     setTrackEdgeKindBrush: (trackEdgeKindBrush) => set({ trackEdgeKindBrush }),

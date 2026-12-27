@@ -427,9 +427,18 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
               <button
                 onClick={cycleRoutingBias}
                 className="px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                title="快捷键 R 切换 45° 收窄/拐点位置"
+                title="快捷键 R 切换 45° 收窄/弯折位置（均生成 2 个可拖动中间虚拟节点）"
               >
-                拐向 (R)：<span className="font-semibold text-blue-600">{routingBias}</span>
+                拐向 (R)：
+                <span className="font-semibold text-blue-600">
+                  {routingBias === 'near_source' || routingBias === 'throat_source'
+                    ? '出站弯折 (2节点)'
+                    : routingBias === 'midpoint'
+                      ? '居中弯折 (2节点)'
+                      : routingBias === 'near_target'
+                        ? '进站弯折 (2节点)'
+                        : '直线'}
+                </span>
               </button>
               <select
                 value={trackStyleBrush}

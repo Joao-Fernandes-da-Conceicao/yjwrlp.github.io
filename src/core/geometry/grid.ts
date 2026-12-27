@@ -324,11 +324,12 @@ export function syncAllPlatformPorts(project: RailLineProject): void {
   }
 }
 
-export type RoutingBias = 'near_source' | 'near_target' | 'throat_source' | 'direct';
+export type RoutingBias = 'near_source' | 'midpoint' | 'near_target' | 'throat_source' | 'direct';
 
 /**
  * Compute integer octilinear waypoints (including endpoints) between two integer grid points.
- * Used for both free track drawing and side-to-island 45° 1-grid narrowing with landed VirtualNodes.
+ * Whenever straight slack >= 2, always lands TWO intermediate VirtualNodes (start & end of the
+ * 45° bend) so users can freely drag either end of a side-to-island narrowing or track turn.
  */
 export function computeOctilinearGridPoints(
   a: GridVec,
@@ -358,27 +359,38 @@ export function computeOctilinearGridPoints(
   const sy = Math.sign(dy);
   const diag = Math.min(adx, ady);
   const straight = Math.abs(adx - ady);
+  const isHorizDominant = adx > ady;
 
-  if (bias === 'throat_source' && straight >= 2) {
-    // 1-grid straight throat out of source -> 45° diagonal -> straight to target
-    const isHorizDominant = adx > ady;
+  // With >= 2 grids of straight slack, place 2 movable intermediate VirtualNodes framing the 45° diagonal
+  if (straight >= 2) {
+    let lead: number;
+    if (bias === 'midpoint') {
+      lead = Math.floor(straight / 2);
+    } else if (bias === 'near_target') {
+      lead = straight - Math.min(2, Math.floor(straight / 2));
+    } else if (bias === 'throat_source') {
+      lead = 1;
+    } else {
+      // 'near_source': short straight throat (1~2 grids) -> VN1 -> 45° diagonal -> VN2 -> straight
+      lead = Math.min(2, Math.floor(straight / 2));
+    }
+
     const p1: GridVec = isHorizDominant
-      ? { x: ax + sx, y: ay }
-      : { x: ax, y: ay + sy };
+      ? { x: ax + sx * lead, y: ay }
+      : { x: ax, y: ay + sy * lead };
     const p2: GridVec = { x: p1.x + sx * diag, y: p1.y + sy * diag };
     return [{ x: ax, y: ay }, p1, p2, { x: bx, y: by }];
   }
 
-  if (bias === 'near_source') {
-    const mid: GridVec = { x: ax + sx * diag, y: ay + sy * diag };
+  // Ultra-tight span (straight === 1): mathematically only room for 1 integer bend point
+  if (bias === 'near_target') {
+    const mid: GridVec = isHorizDominant
+      ? { x: ax + sx * straight, y: ay }
+      : { x: ax, y: ay + sy * straight };
     return [{ x: ax, y: ay }, mid, { x: bx, y: by }];
   }
 
-  // near_target: straight first along dominant axis, then 45° into target
-  const mid: GridVec =
-    adx > ady
-      ? { x: ax + sx * straight, y: ay }
-      : { x: ax, y: ay + sy * straight };
+  const mid: GridVec = { x: ax + sx * diag, y: ay + sy * diag };
   return [{ x: ax, y: ay }, mid, { x: bx, y: by }];
 }
 

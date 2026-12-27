@@ -677,6 +677,18 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             Math.min(4, Number(patch.gridsPerCar) || 1.5),
           );
         }
+        if (patch.stationFontSize !== undefined) {
+          draft.settings.stationFontSize = Math.max(
+            8,
+            Math.min(48, Number(patch.stationFontSize) || 16),
+          );
+        }
+        if (patch.platformFontSize !== undefined) {
+          draft.settings.platformFontSize = Math.max(
+            7,
+            Math.min(32, Number(patch.platformFontSize) || 13),
+          );
+        }
         syncAllPlatformPorts(draft);
       }),
 

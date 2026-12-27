@@ -202,6 +202,10 @@ export interface ProjectSettings {
   islandRenderThickness: number;
   sideRenderThickness: number;
   cornerRadiusPx: number;
+  /** Station name font size in SVG logical px (notes & subtitles scale proportionally) */
+  stationFontSize: number;
+  /** Platform interface number/arrow font size in SVG logical px */
+  platformFontSize: number;
 }
 
 export interface RailLineProject {
@@ -226,6 +230,8 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   islandRenderThickness: 1.85,
   sideRenderThickness: 0.95,
   cornerRadiusPx: 9,
+  stationFontSize: 16,
+  platformFontSize: 13,
 };
 
 export function createEmptyProject(title = '新建地铁配线图'): RailLineProject {

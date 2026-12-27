@@ -89,8 +89,8 @@ export const RightInspector: React.FC = () => {
                 className="w-full px-2 py-1.5 border border-slate-200 rounded bg-white"
               />
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
-              <div className="font-semibold text-slate-700">站台显示比例设置</div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="font-semibold text-slate-700">全局显示比例与字号</div>
               <div>
                 <div className="text-slate-500 mb-1">
                   每节车厢占格数（当前：{project.settings.gridsPerCar} 格/节）
@@ -145,6 +145,83 @@ export const RightInspector: React.FC = () => {
                     className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
                   />
                 </label>
+              </div>
+
+              {/* Font Sizes */}
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                <div>
+                  <div className="flex items-center justify-between text-slate-500 mb-1">
+                    <span>站名 / 注释字号 (px)</span>
+                    <input
+                      type="number"
+                      min={8}
+                      max={48}
+                      step={1}
+                      value={project.settings.stationFontSize ?? 16}
+                      onChange={(e) =>
+                        updateProjectSettings({
+                          stationFontSize: Number(e.target.value),
+                        })
+                      }
+                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center text-slate-800 font-medium"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[14, 16, 20, 24].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() =>
+                          updateProjectSettings({ stationFontSize: sz })
+                        }
+                        className={`py-1 rounded border cursor-pointer ${
+                          (project.settings.stationFontSize ?? 16) === sz
+                            ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-slate-500 mb-1">
+                    <span>站台编号 / 箭头字号 (px)</span>
+                    <input
+                      type="number"
+                      min={7}
+                      max={32}
+                      step={1}
+                      value={project.settings.platformFontSize ?? 13}
+                      onChange={(e) =>
+                        updateProjectSettings({
+                          platformFontSize: Number(e.target.value),
+                        })
+                      }
+                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center text-slate-800 font-medium"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[11, 13, 16, 19].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() =>
+                          updateProjectSettings({ platformFontSize: sz })
+                        }
+                        className={`py-1 rounded border cursor-pointer ${
+                          (project.settings.platformFontSize ?? 13) === sz
+                            ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 space-y-1.5">

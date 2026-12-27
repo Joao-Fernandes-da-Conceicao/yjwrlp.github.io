@@ -129,6 +129,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   }, []);
 
   const { gridCellPx, cornerRadiusPx } = project.settings;
+  const stationFontSize = project.settings.stationFontSize ?? 16;
+  const subNameFontSize = Math.max(9, Math.round(stationFontSize * 0.72 * 10) / 10);
+  const noteFontSize = Math.max(10, Math.round(stationFontSize * 0.78 * 10) / 10);
+  const hubTitleFontSize = Math.max(10, Math.round(stationFontSize * 0.85 * 10) / 10);
 
   const clientToGrid = (clientX: number, clientY: number): GridVec => {
     const svg = svgRef.current;
@@ -527,7 +531,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       <text
                         x={x + 10}
                         y={y - 6}
-                        fontSize={11}
+                        fontSize={hubTitleFontSize}
                         fontWeight={600}
                         fill="#475569"
                       >
@@ -720,11 +724,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       x={lx}
                       y={ly}
                       textAnchor="middle"
-                      fontSize={13}
+                      fontSize={stationFontSize}
                       fontWeight={700}
                       fill={isSel ? '#2563eb' : '#0f172a'}
                       stroke="#ffffff"
-                      strokeWidth={3.5}
+                      strokeWidth={Math.max(3, stationFontSize * 0.24)}
                       paintOrder="stroke"
                     >
                       {st.name}
@@ -732,12 +736,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                     {st.subName && (
                       <text
                         x={lx}
-                        y={ly + 13}
+                        y={ly + stationFontSize * 0.95}
                         textAnchor="middle"
-                        fontSize={9.5}
+                        fontSize={subNameFontSize}
                         fill="#64748b"
                         stroke="#ffffff"
-                        strokeWidth={2.5}
+                        strokeWidth={Math.max(2.5, subNameFontSize * 0.22)}
                         paintOrder="stroke"
                       >
                         {st.subName}
@@ -749,10 +753,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                         x={(bounds.cx + note.offset.x) * gridCellPx}
                         y={(bounds.cy + note.offset.y) * gridCellPx}
                         textAnchor="middle"
-                        fontSize={10}
+                        fontSize={noteFontSize}
                         fill="#475569"
                         stroke="#ffffff"
-                        strokeWidth={3}
+                        strokeWidth={Math.max(2.8, noteFontSize * 0.24)}
                         paintOrder="stroke"
                       >
                         {note.text}

@@ -109,8 +109,12 @@ interface StandalonePlatformProps {
 
 export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.memo(
   ({ project, platform, isSelected, onPointerDown }) => {
-    const { gridCellPx, islandRenderThickness, sideRenderThickness } =
-      project.settings;
+    const {
+      gridCellPx,
+      islandRenderThickness,
+      sideRenderThickness,
+      platformFontSize,
+    } = project.settings;
     const { stepScale } = getOrientationVectors(platform.angle);
     const topo = derivePlatformTopology(project, platform);
     const span = getPlatformAxialSpan(project, platform);
@@ -132,7 +136,8 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
       (isIsland ? islandRenderThickness : sideRenderThickness) * gridCellPx;
     const halfH = thickPx / 2;
     const rx = Math.min(4.5, halfH * 0.45);
-    const fontSize = Math.max(9, Math.min(11, thickPx * 0.34));
+    const fontSize = platformFontSize ?? 13;
+    const badgeFontSize = Math.max(9, Math.round(fontSize * 0.78));
 
     const showSeparated = isIsland && Boolean(platform.isSeparated);
     const stripH = thickPx * 0.34;
@@ -299,33 +304,40 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
         )}
 
         {/* Optional floor / layer badge (e.g. -2F, -3F) */}
-        {platform.layerLabel && (
-          <g transform={`translate(${endPx + 4}, ${-halfH + 4})`}>
-            <rect
-              x={0}
-              y={-7}
-              width={Math.max(20, platform.layerLabel.length * 6.5 + 6)}
-              height={13}
-              rx={3}
-              fill="#ffffff"
-              fillOpacity={0.9}
-              stroke={color}
-              strokeWidth={0.9}
-            />
-            <text
-              x={Math.max(20, platform.layerLabel.length * 6.5 + 6) / 2}
-              y={0}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={8.5}
-              fontWeight={700}
-              fill={color}
-              style={{ pointerEvents: 'none', userSelect: 'none' }}
-            >
-              {platform.layerLabel}
-            </text>
-          </g>
-        )}
+        {platform.layerLabel && (() => {
+          const bw = Math.max(
+            22,
+            platform.layerLabel.length * (badgeFontSize * 0.68) + 8,
+          );
+          const bh = badgeFontSize + 5;
+          return (
+            <g transform={`translate(${endPx + 4}, ${-halfH + 4})`}>
+              <rect
+                x={0}
+                y={-bh / 2}
+                width={bw}
+                height={bh}
+                rx={3}
+                fill="#ffffff"
+                fillOpacity={0.92}
+                stroke={color}
+                strokeWidth={0.9}
+              />
+              <text
+                x={bw / 2}
+                y={0}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={badgeFontSize}
+                fontWeight={700}
+                fill={color}
+                style={{ pointerEvents: 'none', userSelect: 'none' }}
+              >
+                {platform.layerLabel}
+              </text>
+            </g>
+          );
+        })()}
 
         {/* Selection highlight */}
         {isSelected && (
@@ -365,7 +377,10 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
     const pB = project.platforms[pair.platformBId];
     if (!pA || !pB) return null;
 
-    const { gridCellPx, islandRenderThickness } = project.settings;
+    const { gridCellPx, islandRenderThickness, platformFontSize } =
+      project.settings;
+    const slotFontSize = Math.max(8, (platformFontSize ?? 13) * 0.92);
+    const badgeFontSize = Math.max(9, Math.round((platformFontSize ?? 13) * 0.78));
     const { stepScale } = getOrientationVectors(pA.angle);
 
     // Midpoint between pA (-1n) and pB (+1n) is the shared seam line y = 0
@@ -481,7 +496,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             endAPx,
             -halfH + stripH / 2,
             textFillA,
-            9.5,
+            slotFontSize,
           )}
         </g>
 
@@ -517,7 +532,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             endBPx,
             halfH - stripH / 2,
             textFillB,
-            9.5,
+            slotFontSize,
           )}
         </g>
 
@@ -537,33 +552,40 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
         )}
 
         {/* Layer badge */}
-        {pA.layerLabel && (
-          <g transform={`translate(${maxX + 4}, ${-halfH + 4})`}>
-            <rect
-              x={0}
-              y={-7}
-              width={Math.max(20, pA.layerLabel.length * 6.5 + 6)}
-              height={13}
-              rx={3}
-              fill="#ffffff"
-              fillOpacity={0.9}
-              stroke="#475569"
-              strokeWidth={0.9}
-            />
-            <text
-              x={Math.max(20, pA.layerLabel.length * 6.5 + 6) / 2}
-              y={0}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={8.5}
-              fontWeight={700}
-              fill="#334155"
-              style={{ pointerEvents: 'none', userSelect: 'none' }}
-            >
-              {pA.layerLabel}
-            </text>
-          </g>
-        )}
+        {pA.layerLabel && (() => {
+          const bw = Math.max(
+            22,
+            pA.layerLabel.length * (badgeFontSize * 0.68) + 8,
+          );
+          const bh = badgeFontSize + 5;
+          return (
+            <g transform={`translate(${maxX + 4}, ${-halfH + 4})`}>
+              <rect
+                x={0}
+                y={-bh / 2}
+                width={bw}
+                height={bh}
+                rx={3}
+                fill="#ffffff"
+                fillOpacity={0.92}
+                stroke="#475569"
+                strokeWidth={0.9}
+              />
+              <text
+                x={bw / 2}
+                y={0}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={badgeFontSize}
+                fontWeight={700}
+                fill="#334155"
+                style={{ pointerEvents: 'none', userSelect: 'none' }}
+              >
+                {pA.layerLabel}
+              </text>
+            </g>
+          );
+        })()}
 
         {/* Pair or individual half selection box */}
         {(isSelected ||

@@ -110,6 +110,7 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
     crossPlatformPairs: cloned.crossPlatformPairs ?? {},
     trackNodes: cloned.trackNodes ?? {},
     trackEdges: cloned.trackEdges ?? {},
+    annotations: cloned.annotations ?? {},
   };
 
   // Compute max existing ID so nextId can never collide
@@ -122,6 +123,7 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
     project.crossPlatformPairs,
     project.trackNodes,
     project.trackEdges,
+    project.annotations,
   ];
   for (const bucket of recordBuckets) {
     for (const key of Object.keys(bucket)) {
@@ -197,6 +199,20 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
   for (const edge of Object.values(project.trackEdges)) {
     if (edge.lineId !== UNBOUND_ID && !project.lines[edge.lineId]) {
       edge.lineId = UNBOUND_ID;
+      cleanedRefs++;
+    }
+  }
+
+  for (const ann of Object.values(project.annotations)) {
+    const ix = snapInt(ann.x);
+    const iy = snapInt(ann.y);
+    if (ix !== ann.x || iy !== ann.y) {
+      ann.x = ix;
+      ann.y = iy;
+      snappedCoords++;
+    }
+    if (ann.lineId !== UNBOUND_ID && !project.lines[ann.lineId]) {
+      ann.lineId = UNBOUND_ID;
       cleanedRefs++;
     }
   }

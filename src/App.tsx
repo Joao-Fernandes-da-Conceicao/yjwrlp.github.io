@@ -120,6 +120,7 @@ export const App: React.FC = () => {
       else if (key === 's') setTool('place_station');
       else if (key === 't') setTool('draw_track');
       else if (key === 'm') setTool('facility');
+      else if (key === 'n') setTool('annotation');
       else if (key === 'h') setTool('pan');
       else if (key === 'r') cycleRoutingBias();
       else if (key === 'f') {

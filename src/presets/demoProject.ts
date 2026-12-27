@@ -382,6 +382,41 @@ export function createDemoProject(): RailLineProject {
     { lineId: UNBOUND_ID, color: '#0e7490', elevation: -2, style: 'dashed' },
   );
 
+  // === Sample inter-station distance annotations & free text note ===
+  const dist1Id = allocId(project);
+  project.annotations[dist1Id] = {
+    id: dist1Id,
+    kind: 'distance',
+    text: '1185',
+    x: 24,
+    y: 8,
+    angle: 0,
+    lineId: UNBOUND_ID,
+    color: '#475569',
+  };
+  const dist2Id = allocId(project);
+  project.annotations[dist2Id] = {
+    id: dist2Id,
+    kind: 'distance',
+    text: '1420',
+    x: 51,
+    y: 8,
+    angle: 0,
+    lineId: UNBOUND_ID,
+    color: '#475569',
+  };
+  const note1Id = allocId(project);
+  project.annotations[note1Id] = {
+    id: note1Id,
+    kind: 'text',
+    text: '高架地上段 (单位:米)',
+    x: 51,
+    y: 13,
+    angle: 0,
+    lineId: UNBOUND_ID,
+    color: '#64748b',
+  };
+
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
   return project;

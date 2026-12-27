@@ -18,9 +18,11 @@ import {
   Redo2,
   RotateCcw,
   Route,
+  Ruler,
   Sparkles,
   SquareDot,
   Trash2,
+  Type,
   Undo2,
   Wrench,
 } from 'lucide-react';
@@ -72,6 +74,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const trackStyleBrush = useEditorStore((s) => s.trackStyleBrush);
   const trackElevationBrush = useEditorStore((s) => s.trackElevationBrush);
   const facilityPreset = useEditorStore((s) => s.facilityPreset);
+  const annotationKindBrush = useEditorStore((s) => s.annotationKindBrush);
+  const annotationTextBrush = useEditorStore((s) => s.annotationTextBrush);
+  const annotationAngleBrush = useEditorStore((s) => s.annotationAngleBrush);
   const pastLen = useEditorStore((s) => s.past.length);
   const futureLen = useEditorStore((s) => s.future.length);
   const selection = useEditorStore((s) => s.selection);
@@ -79,6 +84,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const showGrid = useEditorStore((s) => s.showGrid);
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
+  const showDistances = useEditorStore((s) => s.showDistances);
   const saveStatus = useEditorStore((s) => s.saveStatus);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const saveSlotsCount = useEditorStore((s) => s.saveSlots.length);
@@ -92,6 +98,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setTrackStyleBrush = useEditorStore((s) => s.setTrackStyleBrush);
   const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
   const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
+  const setAnnotationKindBrush = useEditorStore((s) => s.setAnnotationKindBrush);
+  const setAnnotationTextBrush = useEditorStore((s) => s.setAnnotationTextBrush);
+  const setAnnotationAngleBrush = useEditorStore((s) => s.setAnnotationAngleBrush);
+  const toggleDistances = useEditorStore((s) => s.toggleDistances);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const copySelection = useEditorStore((s) => s.copySelection);
@@ -204,6 +214,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
             <span>配线设施</span>
           </button>
           <button
+            className={toolBtn(tool === 'annotation')}
+            onClick={() => setTool('annotation')}
+            title="放置站距数字或自由备注文字 (N)"
+          >
+            <Type className="w-3.5 h-3.5" />
+            <span>标注/站距</span>
+          </button>
+          <button
             className={toolBtn(tool === 'pan')}
             onClick={() => setTool('pan')}
             title="拖动画布 (H 或按住空格)"
@@ -282,6 +300,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
             title="显示/隐藏编辑态虚拟节点与道岔锚点"
           >
             <SquareDot className="w-4 h-4" />
+          </button>
+          <button
+            onClick={toggleDistances}
+            className={`p-1.5 rounded cursor-pointer ${showDistances ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title={showDistances ? '隐藏全部站距标注' : '显示全部站距标注'}
+          >
+            <Ruler className="w-4 h-4" />
           </button>
           <button
             onClick={toggleLegend}
@@ -375,7 +400,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
       </div>
 
       {/* Row 2: Contextual Sub-Toolbar for active tool */}
-      {(tool === 'place_station' || tool === 'draw_track' || tool === 'facility') && (
+      {(tool === 'place_station' ||
+        tool === 'draw_track' ||
+        tool === 'facility' ||
+        tool === 'annotation') && (
         <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-xs flex-wrap">
           {tool === 'place_station' && (
             <>
@@ -503,6 +531,63 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
               ))}
               <span className="text-slate-400 ml-1">
                 点击轨道或双线中央整数格点即可插入
+              </span>
+            </>
+          )}
+
+          {tool === 'annotation' && (
+            <>
+              <span className="text-slate-500 font-medium">标注类型：</span>
+              <button
+                onClick={() => setAnnotationKindBrush('distance')}
+                className={`px-2 py-1 rounded border cursor-pointer ${
+                  annotationKindBrush === 'distance'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                站距数字 (可一键显隐)
+              </button>
+              <button
+                onClick={() => setAnnotationKindBrush('text')}
+                className={`px-2 py-1 rounded border cursor-pointer ${
+                  annotationKindBrush === 'text'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                自由备注文字
+              </button>
+              <div className="h-4 w-px bg-slate-300 mx-1" />
+              <label className="flex items-center gap-1 text-slate-600">
+                <span>默认内容</span>
+                <input
+                  type="text"
+                  value={annotationTextBrush}
+                  onChange={(e) => setAnnotationTextBrush(e.target.value)}
+                  className="w-28 bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-slate-600">
+                <span>角度</span>
+                <select
+                  value={annotationAngleBrush}
+                  onChange={(e) =>
+                    setAnnotationAngleBrush(
+                      Number(e.target.value) as OrientationDeg,
+                    )
+                  }
+                  className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs"
+                >
+                  {ORIENTATIONS.map((deg) => (
+                    <option key={deg} value={deg}>
+                      {deg}°
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="text-slate-400">
+                点击画布任意整数格点放置，放置后可在右侧面板修改文字与样式
               </span>
             </>
           )}

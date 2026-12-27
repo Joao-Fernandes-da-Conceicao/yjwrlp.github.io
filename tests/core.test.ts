@@ -373,11 +373,25 @@ describe('Core integer-grid platform & track model', () => {
     const origPlatCount = Object.keys(project.platforms).length;
     const origEdgeCount = Object.keys(project.trackEdges).length;
 
-    // 1) Marquee select whole Spanish station + attached narrowing virtual nodes
+    // Also add a distance annotation inside the marquee box
+    const distId = allocId(project);
+    project.annotations[distId] = {
+      id: distId,
+      kind: 'distance',
+      text: '1380',
+      x: 18,
+      y: 8,
+      angle: 0,
+      lineId: lineA,
+      color: '#475569',
+    };
+
+    // 1) Marquee select whole Spanish station + attached narrowing virtual nodes + distance annotation
     const sel = selectSubgraphInGridRect(project, 0, 0, 35, 25);
     expect(sel.platformIds).toHaveLength(3);
     expect(sel.nodeIds.length).toBeGreaterThanOrEqual(2);
     expect(sel.edgeIds.length).toBeGreaterThanOrEqual(4);
+    expect(sel.annotationIds).toEqual([distId]);
 
     // 2) Copy & paste at (+10, +20)
     const snap = extractClipboardSnapshot(project, sel);
@@ -385,6 +399,12 @@ describe('Core integer-grid platform & track model', () => {
     const pasted = pasteClipboardSnapshot(project, snap!, 10, 20);
 
     expect(pasted.platformIds).toHaveLength(3);
+    expect(pasted.annotationIds).toHaveLength(1);
+    const pastedAnn = project.annotations[pasted.annotationIds![0]];
+    expect(pastedAnn.text).toBe('1380');
+    expect(pastedAnn.x).toBe(28);
+    expect(pastedAnn.y).toBe(28);
+    expect(pastedAnn.lineId).toBe(lineA);
     expect(Object.keys(project.platforms).length).toBe(origPlatCount * 2);
     expect(Object.keys(project.trackEdges).length).toBe(origEdgeCount * 2);
 

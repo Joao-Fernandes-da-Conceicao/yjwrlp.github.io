@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import { produce } from 'immer';
 import {
   allocId,
+  AnnotationKind,
   BoardingMode,
+  CanvasAnnotation,
   createEmptyProject,
   CrossPlatformAlignment,
   EntityId,
@@ -78,6 +80,7 @@ export type EditorTool =
   | 'place_station'
   | 'draw_track'
   | 'facility'
+  | 'annotation'
   | 'pan';
 
 export type FacilityPreset =
@@ -96,12 +99,14 @@ export type SelectionTarget =
   | { kind: 'node'; id: EntityId }
   | { kind: 'lineNode'; id: EntityId }
   | { kind: 'station'; id: EntityId }
+  | { kind: 'annotation'; id: EntityId }
   | { kind: 'multi_platforms'; ids: EntityId[] }
   | {
       kind: 'marquee';
       platformIds: EntityId[];
       nodeIds: EntityId[];
       edgeIds: EntityId[];
+      annotationIds: EntityId[];
     };
 
 export interface ViewportState {
@@ -130,6 +135,10 @@ interface EditorStore {
 
   facilityPreset: FacilityPreset;
 
+  annotationKindBrush: AnnotationKind;
+  annotationTextBrush: string;
+  annotationAngleBrush: OrientationDeg;
+
   activeLineId: SoftRefId;
   activeColor: string;
   activeTextColor: LineTextColor;
@@ -146,6 +155,7 @@ interface EditorStore {
   showGrid: boolean;
   showVirtualNodes: boolean;
   showLegend: boolean;
+  showDistances: boolean;
   cursorGrid: GridVec | null;
 
   lastBindReport: AutoBindReport | null;
@@ -173,6 +183,10 @@ interface EditorStore {
   setTrackEdgeKindBrush: (kind: TrackEdgeKind) => void;
   setTrackElevationBrush: (elev: number) => void;
   setFacilityPreset: (preset: FacilityPreset) => void;
+  setAnnotationKindBrush: (kind: AnnotationKind) => void;
+  setAnnotationTextBrush: (text: string) => void;
+  setAnnotationAngleBrush: (angle: OrientationDeg) => void;
+  toggleDistances: () => void;
   setActiveLine: (lineId: SoftRefId) => void;
   setActiveColor: (color: string) => void;
   setActiveTextColor: (tc: LineTextColor) => void;
@@ -214,6 +228,12 @@ interface EditorStore {
 
   // High-level editing commands
   placeStationAt: (gx: number, gy: number) => void;
+  placeAnnotationAt: (gx: number, gy: number) => void;
+  updateAnnotation: (
+    id: EntityId,
+    patch: Partial<Omit<CanvasAnnotation, 'id'>>,
+  ) => void;
+  moveAnnotationLive: (id: EntityId, gx: number, gy: number) => void;
   drawTrackBetween: (start: GridVec, end: GridVec) => void;
   applyFacilityAt: (gx: number, gy: number) => void;
   moveSelectedPlatformsLive: (platformIds: EntityId[], dx: number, dy: number) => void;
@@ -340,6 +360,15 @@ function selectionToSubgraph(
       platformIds: sel.platformIds,
       nodeIds: sel.nodeIds,
       edgeIds: sel.edgeIds,
+      annotationIds: sel.annotationIds,
+    };
+  }
+  if (sel.kind === 'annotation') {
+    return {
+      platformIds: [],
+      nodeIds: [],
+      edgeIds: [],
+      annotationIds: [sel.id],
     };
   }
   if (sel.kind === 'platform') {
@@ -434,6 +463,10 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     facilityPreset: 'single_backslash',
 
+    annotationKindBrush: 'distance',
+    annotationTextBrush: '1200',
+    annotationAngleBrush: 0,
+
     activeLineId: firstLineId,
     activeColor: demo.lines[firstLineId]?.color ?? '#1d6fd6',
     activeTextColor: demo.lines[firstLineId]?.textColor ?? 'white',
@@ -450,6 +483,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     showGrid: true,
     showVirtualNodes: true,
     showLegend: false,
+    showDistances: true,
     cursorGrid: null,
 
     lastBindReport: null,
@@ -473,6 +507,15 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setTrackEdgeKindBrush: (trackEdgeKindBrush) => set({ trackEdgeKindBrush }),
     setTrackElevationBrush: (trackElevationBrush) => set({ trackElevationBrush }),
     setFacilityPreset: (facilityPreset) => set({ facilityPreset, tool: 'facility' }),
+    setAnnotationKindBrush: (annotationKindBrush) =>
+      set({
+        annotationKindBrush,
+        annotationTextBrush: annotationKindBrush === 'distance' ? '1200' : '备注文字',
+        tool: 'annotation',
+      }),
+    setAnnotationTextBrush: (annotationTextBrush) => set({ annotationTextBrush }),
+    setAnnotationAngleBrush: (annotationAngleBrush) => set({ annotationAngleBrush }),
+    toggleDistances: () => set((s) => ({ showDistances: !s.showDistances })),
     setActiveLine: (lineId) =>
       set((s) => {
         const line = lineId !== UNBOUND_ID ? s.project.lines[lineId] : null;
@@ -773,6 +816,12 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             Math.min(32, Number(patch.platformFontSize) || 13),
           );
         }
+        if (patch.distanceFontSize !== undefined) {
+          draft.settings.distanceFontSize = Math.max(
+            7,
+            Math.min(36, Number(patch.distanceFontSize) || 12),
+          );
+        }
         syncAllPlatformPorts(draft);
       }),
 
@@ -804,6 +853,61 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         }
       });
       set({ selection: placedSel });
+    },
+
+    placeAnnotationAt: (gx, gy) => {
+      const s = get();
+      let newId: EntityId = 0;
+      mutateWithHistory(set, (draft) => {
+        newId = allocId(draft);
+        const isDist = s.annotationKindBrush === 'distance';
+        draft.annotations[newId] = {
+          id: newId,
+          kind: s.annotationKindBrush,
+          text: s.annotationTextBrush.trim() || (isDist ? '1200' : '备注'),
+          x: snapInt(gx),
+          y: snapInt(gy),
+          angle: s.annotationAngleBrush,
+          lineId: UNBOUND_ID,
+          color: isDist ? '#475569' : '#334155',
+        };
+      });
+      set({
+        selection: { kind: 'annotation', id: newId },
+        showDistances: s.annotationKindBrush === 'distance' ? true : s.showDistances,
+      });
+    },
+
+    updateAnnotation: (id, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const ann = draft.annotations[id];
+        if (!ann) return;
+        if (patch.x !== undefined) ann.x = snapInt(patch.x);
+        if (patch.y !== undefined) ann.y = snapInt(patch.y);
+        if (patch.text !== undefined) ann.text = patch.text;
+        if (patch.kind !== undefined) ann.kind = patch.kind;
+        if (patch.angle !== undefined) ann.angle = patch.angle;
+        if (patch.lineId !== undefined) ann.lineId = Math.max(0, Math.round(patch.lineId));
+        if (patch.color !== undefined) ann.color = patch.color;
+        if ('fontSizeOverride' in patch) {
+          ann.fontSizeOverride =
+            patch.fontSizeOverride && patch.fontSizeOverride >= 6
+              ? Math.round(patch.fontSizeOverride)
+              : undefined;
+        }
+      });
+    },
+
+    moveAnnotationLive: (id, gx, gy) => {
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          const ann = draft.annotations[id];
+          if (!ann) return;
+          ann.x = snapInt(gx);
+          ann.y = snapInt(gy);
+        }),
+        saveStatus: 'saving',
+      }));
     },
 
     drawTrackBetween: (start, end) => {
@@ -960,8 +1064,12 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     selectMarqueeRect: (x1, y1, x2, y2) => {
       const sub = selectSubgraphInGridRect(get().project, x1, y1, x2, y2);
+      const annIds = sub.annotationIds ?? [];
       const total =
-        sub.platformIds.length + sub.nodeIds.length + sub.edgeIds.length;
+        sub.platformIds.length +
+        sub.nodeIds.length +
+        sub.edgeIds.length +
+        annIds.length;
       if (total === 0) {
         set({ selection: null });
         return;
@@ -972,8 +1080,9 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           platformIds: sub.platformIds,
           nodeIds: sub.nodeIds,
           edgeIds: sub.edgeIds,
+          annotationIds: annIds,
         },
-        toastMessage: `已框选 ${sub.platformIds.length} 个站台 · ${sub.nodeIds.length} 个节点 · ${sub.edgeIds.length} 段轨道`,
+        toastMessage: `已框选 ${sub.platformIds.length} 站台 · ${sub.nodeIds.length} 节点 · ${sub.edgeIds.length} 股道${annIds.length > 0 ? ` · ${annIds.length} 标注` : ''}`,
       });
     },
 
@@ -1015,6 +1124,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           platformIds: pasted.platformIds,
           nodeIds: pasted.nodeIds,
           edgeIds: pasted.edgeIds,
+          annotationIds: pasted.annotationIds ?? [],
         },
         toastMessage: `已粘贴 ${pasted.platformIds.length} 个站台、${pasted.edgeIds.length} 段轨道（可直接拖动微调位置）`,
       });
@@ -1026,7 +1136,12 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       if (!sub) return;
       const snap = extractClipboardSnapshot(s.project, sub);
       if (!snap) return;
-      let pasted: SubgraphSelection = { platformIds: [], nodeIds: [], edgeIds: [] };
+      let pasted: SubgraphSelection = {
+        platformIds: [],
+        nodeIds: [],
+        edgeIds: [],
+        annotationIds: [],
+      };
       mutateWithHistory(set, (draft) => {
         pasted = pasteClipboardSnapshot(draft, snap, 4, 4);
       });
@@ -1038,6 +1153,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           platformIds: pasted.platformIds,
           nodeIds: pasted.nodeIds,
           edgeIds: pasted.edgeIds,
+          annotationIds: pasted.annotationIds ?? [],
         },
         toastMessage: `已快速复制副本（${pasted.platformIds.length} 站台 / ${pasted.edgeIds.length} 股道）`,
       });
@@ -1052,7 +1168,10 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             platformIds: sel.platformIds,
             nodeIds: sel.nodeIds,
             edgeIds: sel.edgeIds,
+            annotationIds: sel.annotationIds,
           });
+        } else if (sel.kind === 'annotation') {
+          delete draft.annotations[sel.id];
         } else if (sel.kind === 'platform') {
           deletePlatform(draft, sel.id);
         } else if (sel.kind === 'multi_platforms') {

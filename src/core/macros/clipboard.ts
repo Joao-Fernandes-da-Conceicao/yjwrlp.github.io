@@ -1,5 +1,6 @@
 import {
   allocId,
+  CanvasAnnotation,
   CrossPlatformPair,
   EntityId,
   LineNodeEntity,
@@ -18,6 +19,7 @@ export interface SubgraphSelection {
   platformIds: EntityId[];
   nodeIds: EntityId[];
   edgeIds: EntityId[];
+  annotationIds?: EntityId[];
 }
 
 export interface ClipboardSnapshot {
@@ -27,6 +29,7 @@ export interface ClipboardSnapshot {
   crossPlatformPairs: CrossPlatformPair[];
   trackNodes: TrackNode[];
   trackEdges: TrackEdge[];
+  annotations: CanvasAnnotation[];
 }
 
 /** Expand platform IDs to always include partner halves of any touched CrossPlatformPair */
@@ -103,10 +106,19 @@ export function selectSubgraphInGridRect(
     }
   }
 
+  // Include canvas annotations (distances / text notes) inside the marquee box
+  const annotationIds: EntityId[] = [];
+  for (const ann of Object.values(project.annotations)) {
+    if (ann.x >= minX && ann.x <= maxX && ann.y >= minY && ann.y <= maxY) {
+      annotationIds.push(ann.id);
+    }
+  }
+
   return {
     platformIds: Array.from(pSet),
     nodeIds: Array.from(nodeSet),
     edgeIds: Array.from(edgeSet),
+    annotationIds,
   };
 }
 
@@ -139,10 +151,17 @@ export function moveSubgraphByGridDelta(
     n.y = snapInt(n.y + idy);
   }
 
+  for (const aid of sel.annotationIds ?? []) {
+    const ann = project.annotations[aid];
+    if (!ann) continue;
+    ann.x = snapInt(ann.x + idx);
+    ann.y = snapInt(ann.y + idy);
+  }
+
   syncAllPlatformPorts(project);
 }
 
-/** Delete all platforms, internal edges, and isolated nodes in a SubgraphSelection cleanly */
+/** Delete all platforms, internal edges, annotations, and isolated nodes in a SubgraphSelection cleanly */
 export function deleteSubgraph(
   project: RailLineProject,
   sel: SubgraphSelection,
@@ -155,6 +174,9 @@ export function deleteSubgraph(
     if (project.trackEdges[eid]) {
       deleteTrackEdge(project, eid);
     }
+  }
+  for (const aid of sel.annotationIds ?? []) {
+    delete project.annotations[aid];
   }
   for (const nid of sel.nodeIds) {
     const n = project.trackNodes[nid];
@@ -216,7 +238,9 @@ export function extractClipboardSnapshot(
     }
   }
 
-  if (pSet.size === 0 && nodeSet.size === 0 && edgeSet.size === 0) {
+  const annIds = (sel.annotationIds ?? []).filter((id) => Boolean(project.annotations[id]));
+
+  if (pSet.size === 0 && nodeSet.size === 0 && edgeSet.size === 0 && annIds.length === 0) {
     return null;
   }
 
@@ -251,6 +275,7 @@ export function extractClipboardSnapshot(
     crossPlatformPairs: pairList,
     trackNodes: Array.from(nodeSet).map((id) => project.trackNodes[id]),
     trackEdges: Array.from(edgeSet).map((id) => project.trackEdges[id]),
+    annotations: annIds.map((id) => project.annotations[id]),
   };
 
   return JSON.parse(JSON.stringify(snapshot)) as ClipboardSnapshot;
@@ -418,6 +443,24 @@ export function pasteClipboardSnapshot(
     };
   }
 
+  // 7) Canvas Annotations
+  const newAnnotationIds: EntityId[] = [];
+  for (const ann of snapshot.annotations ?? []) {
+    const newId = allocId(project);
+    newAnnotationIds.push(newId);
+    const keepLineId =
+      ann.lineId !== UNBOUND_ID && project.lines[ann.lineId]
+        ? ann.lineId
+        : UNBOUND_ID;
+    project.annotations[newId] = {
+      ...ann,
+      id: newId,
+      x: snapInt(ann.x + dx),
+      y: snapInt(ann.y + dy),
+      lineId: keepLineId,
+    };
+  }
+
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
 
@@ -425,5 +468,6 @@ export function pasteClipboardSnapshot(
     platformIds: newPlatformIds,
     nodeIds: newNonPortNodeIds,
     edgeIds: newEdgeIds,
+    annotationIds: newAnnotationIds,
   };
 }

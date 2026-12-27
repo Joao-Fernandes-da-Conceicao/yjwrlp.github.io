@@ -17,6 +17,23 @@ export type BoardingMode = 'both' | 'board_only' | 'alight_only' | 'closed';
 export type CrossPlatformAlignment = 'align_a' | 'center' | 'align_b';
 /** Strictly black or white text for platform slot labels & arrows (default 'white') */
 export type LineTextColor = 'white' | 'black';
+export type AnnotationKind = 'distance' | 'text';
+
+/** Free-positioned canvas annotation for inter-station distances (e.g. 1380) or general notes */
+export interface CanvasAnnotation {
+  id: EntityId;
+  kind: AnnotationKind;
+  text: string;
+  /** Strictly integer grid coordinate X */
+  x: number;
+  /** Strictly integer grid coordinate Y */
+  y: number;
+  angle: OrientationDeg;
+  /** Soft reference: 0 = use own color; >0 = optionally follow line color */
+  lineId: SoftRefId;
+  color: string;
+  fontSizeOverride?: number;
+}
 
 export type TrackNodeKind =
   | 'endpoint'
@@ -206,6 +223,8 @@ export interface ProjectSettings {
   stationFontSize: number;
   /** Platform interface number/arrow font size in SVG logical px */
   platformFontSize: number;
+  /** Inter-station distance annotation font size in SVG logical px */
+  distanceFontSize: number;
 }
 
 export interface RailLineProject {
@@ -220,6 +239,7 @@ export interface RailLineProject {
   crossPlatformPairs: Record<EntityId, CrossPlatformPair>;
   trackNodes: Record<EntityId, TrackNode>;
   trackEdges: Record<EntityId, TrackEdge>;
+  annotations: Record<EntityId, CanvasAnnotation>;
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
@@ -232,6 +252,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   cornerRadiusPx: 9,
   stationFontSize: 16,
   platformFontSize: 13,
+  distanceFontSize: 12,
 };
 
 export function createEmptyProject(title = '新建地铁配线图'): RailLineProject {
@@ -247,6 +268,7 @@ export function createEmptyProject(title = '新建地铁配线图'): RailLinePro
     crossPlatformPairs: {},
     trackNodes: {},
     trackEdges: {},
+    annotations: {},
   };
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   CrossPlatformPair,
   EntityId,
+  OrientationDeg,
   PlatformEntity,
   PlatformSlot,
   RailLineProject,
@@ -49,6 +50,8 @@ function resolveSlotTextFill(
   return textColor === 'black' ? '#000000' : '#ffffff';
 }
 
+const ARROW_GLYPHS = new Set(['→', '←', '↔', '↑', '↓']);
+
 function renderSlotAnnotation(
   slot: PlatformSlot,
   side: 'top' | 'bottom',
@@ -57,6 +60,7 @@ function renderSlotAnnotation(
   yPx: number,
   textFill: string,
   fontSize: number,
+  platformAngle: OrientationDeg,
 ) {
   if (slot.trackEdgeId === UNBOUND_ID) return null;
 
@@ -68,12 +72,16 @@ function renderSlotAnnotation(
   const pad = Math.min(12, Math.max(7, (endPx - startPx) * 0.16));
 
   let text = slot.platformNo?.trim() ?? '';
+  let isArrow = false;
   if (isClosed) {
     text = 'X';
   } else if (!text) {
+    isArrow = true;
     if (slot.direction === 'backward') text = '←';
     else if (slot.direction === 'both') text = '↔';
     else text = '→';
+  } else if (ARROW_GLYPHS.has(text)) {
+    isArrow = true;
   }
 
   let xPx = centerPx;
@@ -82,11 +90,19 @@ function renderSlotAnnotation(
     else if (slot.direction === 'forward') xPx = endPx - pad;
   }
 
+  // Arrows keep rotating with platformAngle to show travel direction;
+  // Numbers / text / X are counter-rotated by -platformAngle so they ALWAYS render upright!
+  const uprightTransform =
+    !isArrow && platformAngle !== 0
+      ? `rotate(${-platformAngle}, ${xPx}, ${yPx})`
+      : undefined;
+
   return (
     <text
       key={side}
       x={xPx}
       y={yPx}
+      transform={uprightTransform}
       textAnchor="middle"
       dominantBaseline="central"
       fontSize={fontSize}
@@ -258,7 +274,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
           />
         )}
 
-        {/* Slot A & Slot B numbers / direction arrows / alight-only / X (strictly black or white) */}
+        {/* Slot A & Slot B numbers (always upright) / direction arrows (follow platform angle) */}
         {isIsland ? (
           <>
             {renderSlotAnnotation(
@@ -269,6 +285,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               showSeparated ? -halfH + stripH / 2 : -halfH * 0.48,
               textFill,
               fontSize,
+              platform.angle,
             )}
             {renderSlotAnnotation(
               platform.slotB,
@@ -278,6 +295,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               showSeparated ? halfH - stripH / 2 : halfH * 0.48,
               textFill,
               fontSize,
+              platform.angle,
             )}
           </>
         ) : (
@@ -290,6 +308,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               0,
               textFill,
               fontSize,
+              platform.angle,
             )}
             {renderSlotAnnotation(
               platform.slotB,
@@ -299,11 +318,12 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               0,
               textFill,
               fontSize,
+              platform.angle,
             )}
           </>
         )}
 
-        {/* Optional floor / layer badge (e.g. -2F, -3F) */}
+        {/* Optional floor / layer badge (e.g. -2F, -3F) — always upright */}
         {platform.layerLabel && (() => {
           const bw = Math.max(
             22,
@@ -311,9 +331,11 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
           );
           const bh = badgeFontSize + 5;
           return (
-            <g transform={`translate(${endPx + 4}, ${-halfH + 4})`}>
+            <g
+              transform={`translate(${endPx + 4 + bw / 2}, ${-halfH + 4}) rotate(${-platform.angle})`}
+            >
               <rect
-                x={0}
+                x={-bw / 2}
                 y={-bh / 2}
                 width={bw}
                 height={bh}
@@ -324,7 +346,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
                 strokeWidth={0.9}
               />
               <text
-                x={bw / 2}
+                x={0}
                 y={0}
                 textAnchor="middle"
                 dominantBaseline="central"
@@ -497,6 +519,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             -halfH + stripH / 2,
             textFillA,
             slotFontSize,
+            pA.angle,
           )}
         </g>
 
@@ -533,6 +556,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             halfH - stripH / 2,
             textFillB,
             slotFontSize,
+            pB.angle,
           )}
         </g>
 
@@ -551,7 +575,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
           />
         )}
 
-        {/* Layer badge */}
+        {/* Layer badge — always upright */}
         {pA.layerLabel && (() => {
           const bw = Math.max(
             22,
@@ -559,9 +583,11 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
           );
           const bh = badgeFontSize + 5;
           return (
-            <g transform={`translate(${maxX + 4}, ${-halfH + 4})`}>
+            <g
+              transform={`translate(${maxX + 4 + bw / 2}, ${-halfH + 4}) rotate(${-pA.angle})`}
+            >
               <rect
-                x={0}
+                x={-bw / 2}
                 y={-bh / 2}
                 width={bw}
                 height={bh}
@@ -572,7 +598,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
                 strokeWidth={0.9}
               />
               <text
-                x={bw / 2}
+                x={0}
                 y={0}
                 textAnchor="middle"
                 dominantBaseline="central"

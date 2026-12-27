@@ -13,6 +13,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import {
+  AnnotationKind,
   BoardingMode,
   CrossPlatformAlignment,
   OpacityMode,
@@ -54,6 +55,7 @@ export const RightInspector: React.FC = () => {
   const createLineNodeForPlatform = useEditorStore((s) => s.createLineNodeForPlatform);
   const removeLineNode = useEditorStore((s) => s.removeLineNode);
   const updateStation = useEditorStore((s) => s.updateStation);
+  const updateAnnotation = useEditorStore((s) => s.updateAnnotation);
   const addStationNote = useEditorStore((s) => s.addStationNote);
   const removeStationNote = useEditorStore((s) => s.removeStationNote);
   const groupSelectionIntoStation = useEditorStore((s) => s.groupSelectionIntoStation);
@@ -226,6 +228,43 @@ export const RightInspector: React.FC = () => {
                     ))}
                   </div>
                 </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-slate-500 mb-1">
+                    <span>站距标注字号 (px)</span>
+                    <input
+                      type="number"
+                      min={7}
+                      max={36}
+                      step={1}
+                      value={project.settings.distanceFontSize ?? 12}
+                      onChange={(e) =>
+                        updateProjectSettings({
+                          distanceFontSize: Number(e.target.value),
+                        })
+                      }
+                      className="w-14 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center text-slate-800 font-medium"
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[10, 12, 15, 18].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() =>
+                          updateProjectSettings({ distanceFontSize: sz })
+                        }
+                        className={`py-1 rounded border cursor-pointer ${
+                          (project.settings.distanceFontSize ?? 12) === sz
+                            ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 space-y-1.5">
@@ -235,7 +274,8 @@ export const RightInspector: React.FC = () => {
                   <kbd className="px-1 bg-white border rounded">V</kbd> 选择 ·{' '}
                   <kbd className="px-1 bg-white border rounded">S</kbd> 放站台 ·{' '}
                   <kbd className="px-1 bg-white border rounded">T</kbd> 画轨道 ·{' '}
-                  <kbd className="px-1 bg-white border rounded">M</kbd> 配线设施
+                  <kbd className="px-1 bg-white border rounded">M</kbd> 设施 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">N</kbd> 站距/标注
                 </li>
                 <li>
                   选择模式下在空白处按住拖动可<strong>框选范围</strong>，框内拖动整体移动
@@ -261,24 +301,30 @@ export const RightInspector: React.FC = () => {
             <div className="font-semibold text-slate-800">
               范围框选（可直接拖动蓝色框整体移动）
             </div>
-            <div className="grid grid-cols-3 gap-1.5 text-center">
-              <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                <div className="text-base font-bold text-slate-800">
+            <div className="grid grid-cols-4 gap-1 text-center">
+              <div className="p-1.5 rounded bg-slate-50 border border-slate-200">
+                <div className="text-sm font-bold text-slate-800">
                   {selection.platformIds.length}
                 </div>
                 <div className="text-[10px] text-slate-500">站台</div>
               </div>
-              <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                <div className="text-base font-bold text-slate-800">
+              <div className="p-1.5 rounded bg-slate-50 border border-slate-200">
+                <div className="text-sm font-bold text-slate-800">
                   {selection.nodeIds.length}
                 </div>
-                <div className="text-[10px] text-slate-500">虚拟/道岔点</div>
+                <div className="text-[10px] text-slate-500">节点</div>
               </div>
-              <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                <div className="text-base font-bold text-slate-800">
+              <div className="p-1.5 rounded bg-slate-50 border border-slate-200">
+                <div className="text-sm font-bold text-slate-800">
                   {selection.edgeIds.length}
                 </div>
-                <div className="text-[10px] text-slate-500">股道段</div>
+                <div className="text-[10px] text-slate-500">股道</div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-50 border border-slate-200">
+                <div className="text-sm font-bold text-slate-800">
+                  {selection.annotationIds.length}
+                </div>
+                <div className="text-[10px] text-slate-500">标注</div>
               </div>
             </div>
 
@@ -318,6 +364,154 @@ export const RightInspector: React.FC = () => {
             </button>
           </div>
         )}
+
+        {/* Canvas Annotation (Distance / Free Text) Inspector */}
+        {selection?.kind === 'annotation' && (() => {
+          const ann = project.annotations[selection.id];
+          if (!ann) return null;
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  {ann.kind === 'distance' ? '站距标注' : '自由文字标注'} #{ann.id}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                  {ann.kind}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ['distance', '站距数字'],
+                    ['text', '自由备注'],
+                  ] as Array<[AnnotationKind, string]>
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => updateAnnotation(ann.id, { kind: k })}
+                    className={`py-1 rounded border cursor-pointer ${
+                      ann.kind === k
+                        ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="block">
+                <span className="text-slate-500">文字内容（如 1380 或 预留说明）</span>
+                <input
+                  type="text"
+                  value={ann.text}
+                  onChange={(e) =>
+                    updateAnnotation(ann.id, { text: e.target.value })
+                  }
+                  className="w-full mt-0.5 px-2 py-1.5 border border-slate-200 rounded bg-white font-medium"
+                />
+              </label>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="block">
+                  <span className="text-slate-500">网格 X</span>
+                  <input
+                    type="number"
+                    step={1}
+                    value={ann.x}
+                    onChange={(e) =>
+                      updateAnnotation(ann.id, { x: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">网格 Y</span>
+                  <input
+                    type="number"
+                    step={1}
+                    value={ann.y}
+                    onChange={(e) =>
+                      updateAnnotation(ann.id, { y: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">角度</span>
+                  <select
+                    value={ann.angle}
+                    onChange={(e) =>
+                      updateAnnotation(ann.id, {
+                        angle: Number(e.target.value) as OrientationDeg,
+                      })
+                    }
+                    className="w-full mt-0.5 px-1 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    {ORIENTATIONS.map((deg) => (
+                      <option key={deg} value={deg}>
+                        {deg}°
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="text-slate-500">软绑定线路色（0 = 使用自身颜色）</span>
+                <select
+                  value={ann.lineId}
+                  onChange={(e) =>
+                    updateAnnotation(ann.id, { lineId: Number(e.target.value) })
+                  }
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                >
+                  <option value={0}>0 — 独立配色</option>
+                  {lines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      #{l.id} {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-slate-500">自身颜色</span>
+                  <input
+                    type="color"
+                    value={ann.color}
+                    onChange={(e) =>
+                      updateAnnotation(ann.id, { color: e.target.value })
+                    }
+                    className="w-full mt-0.5 h-7 border border-slate-200 rounded cursor-pointer"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">单独字号(留空跟全局)</span>
+                  <input
+                    type="number"
+                    min={6}
+                    max={48}
+                    placeholder="跟全局"
+                    value={ann.fontSizeOverride ?? ''}
+                    onChange={(e) =>
+                      updateAnnotation(ann.id, {
+                        fontSizeOverride:
+                          e.target.value === ''
+                            ? undefined
+                            : Number(e.target.value),
+                      })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Multi-platform selection */}
         {selection?.kind === 'multi_platforms' && (

@@ -58,6 +58,12 @@ type DragState =
       moved: boolean;
     }
   | {
+      kind: 'annotation';
+      annotationId: EntityId;
+      lastGrid: GridVec;
+      moved: boolean;
+    }
+  | {
       kind: 'draw_track';
       startGrid: GridVec;
       currGrid: GridVec;
@@ -83,6 +89,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const showGrid = useEditorStore((s) => s.showGrid);
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
+  const showDistances = useEditorStore((s) => s.showDistances);
   const toggleLegend = useEditorStore((s) => s.toggleLegend);
   const cursorGrid = useEditorStore((s) => s.cursorGrid);
 
@@ -91,6 +98,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const setViewport = useEditorStore((s) => s.setViewport);
   const setCursorGrid = useEditorStore((s) => s.setCursorGrid);
   const placeStationAt = useEditorStore((s) => s.placeStationAt);
+  const placeAnnotationAt = useEditorStore((s) => s.placeAnnotationAt);
   const drawTrackBetween = useEditorStore((s) => s.drawTrackBetween);
   const applyFacilityAt = useEditorStore((s) => s.applyFacilityAt);
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot);
@@ -98,6 +106,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const moveSubgraphLive = useEditorStore((s) => s.moveSubgraphLive);
   const selectMarqueeRect = useEditorStore((s) => s.selectMarqueeRect);
   const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
+  const moveAnnotationLive = useEditorStore((s) => s.moveAnnotationLive);
 
   const [drag, setDrag] = useState<DragState | null>(null);
   const [legendHovered, setLegendHovered] = useState(false);
@@ -144,6 +153,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
   const { gridCellPx, cornerRadiusPx } = project.settings;
   const stationFontSize = project.settings.stationFontSize ?? 16;
+  const distanceFontSize = project.settings.distanceFontSize ?? 12;
   const subNameFontSize = Math.max(9, Math.round(stationFontSize * 0.72 * 10) / 10);
   const noteFontSize = Math.max(10, Math.round(stationFontSize * 0.78 * 10) / 10);
   const hubTitleFontSize = Math.max(10, Math.round(stationFontSize * 0.85 * 10) / 10);
@@ -218,6 +228,14 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         maxY = Math.max(maxY, n.y * gridCellPx + 8);
       }
     }
+    for (const aid of selection.annotationIds) {
+      const ann = project.annotations[aid];
+      if (!ann) continue;
+      minX = Math.min(minX, ann.x * gridCellPx - 16);
+      maxX = Math.max(maxX, ann.x * gridCellPx + 16);
+      minY = Math.min(minY, ann.y * gridCellPx - 10);
+      maxY = Math.max(maxY, ann.y * gridCellPx + 10);
+    }
     if (!Number.isFinite(minX)) return null;
     return { x: minX - 6, y: minY - 6, w: maxX - minX + 12, h: maxY - minY + 12 };
   }, [selection, project, gridCellPx]);
@@ -274,6 +292,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
     if (tool === 'facility') {
       applyFacilityAt(g.x, g.y);
+      return;
+    }
+
+    if (tool === 'annotation') {
+      placeAnnotationAt(g.x, g.y);
       return;
     }
 
@@ -346,6 +369,15 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         moveTrackNodeLive(drag.nodeId, g.x, g.y);
         setDrag({ ...drag, lastGrid: g, moved: true });
       }
+      return;
+    }
+
+    if (drag.kind === 'annotation') {
+      if (g.x !== drag.lastGrid.x || g.y !== drag.lastGrid.y) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveAnnotationLive(drag.annotationId, g.x, g.y);
+        setDrag({ ...drag, lastGrid: g, moved: true });
+      }
     }
   };
 
@@ -397,6 +429,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
           platformIds: selection.platformIds,
           nodeIds: selection.nodeIds,
           edgeIds: selection.edgeIds,
+          annotationIds: selection.annotationIds,
         },
         lastGrid: g,
         moved: false,
@@ -466,6 +499,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
           platformIds: selection.platformIds,
           nodeIds: selection.nodeIds,
           edgeIds: selection.edgeIds,
+          annotationIds: selection.annotationIds,
         },
         lastGrid: g,
         moved: false,
@@ -508,6 +542,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
           platformIds: selection.platformIds,
           nodeIds: selection.nodeIds,
           edgeIds: selection.edgeIds,
+          annotationIds: selection.annotationIds,
         },
         lastGrid: g,
         moved: false,
@@ -521,6 +556,39 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     const g = clientToGrid(e.clientX, e.clientY);
     svgRef.current?.setPointerCapture(e.pointerId);
     setDrag({ kind: 'node', nodeId, lastGrid: g, moved: false });
+  };
+
+  const handleAnnotationPointerDown = (
+    e: React.PointerEvent,
+    annotationId: EntityId,
+  ) => {
+    if (tool !== 'select' || e.button !== 0 || spaceDownRef.current) return;
+    e.stopPropagation();
+
+    if (
+      selection?.kind === 'marquee' &&
+      selection.annotationIds.includes(annotationId)
+    ) {
+      const g = clientToGrid(e.clientX, e.clientY);
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setDrag({
+        kind: 'subgraph',
+        sel: {
+          platformIds: selection.platformIds,
+          nodeIds: selection.nodeIds,
+          edgeIds: selection.edgeIds,
+          annotationIds: selection.annotationIds,
+        },
+        lastGrid: g,
+        moved: false,
+      });
+      return;
+    }
+
+    setSelection({ kind: 'annotation', id: annotationId });
+    const g = clientToGrid(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'annotation', annotationId, lastGrid: g, moved: false });
   };
 
   // Compute live preview paths for track drawing
@@ -585,7 +653,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const cursorStyle =
     tool === 'pan' || drag?.kind === 'pan'
       ? 'grab'
-      : tool === 'draw_track' || tool === 'place_station' || tool === 'facility'
+      : tool === 'draw_track' ||
+          tool === 'place_station' ||
+          tool === 'facility' ||
+          tool === 'annotation'
         ? 'crosshair'
         : 'default';
 
@@ -927,6 +998,71 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   </g>
                 );
               })}
+
+              {/* Free-positioned Canvas Annotations (Inter-station Distances & Notes) */}
+              {Object.values(project.annotations).map((ann) => {
+                if (ann.kind === 'distance' && !showDistances) return null;
+                const ax = ann.x * gridCellPx;
+                const ay = ann.y * gridCellPx;
+                const boundLine =
+                  ann.lineId !== UNBOUND_ID ? project.lines[ann.lineId] : null;
+                const fill = boundLine ? boundLine.color : ann.color;
+                const fSize =
+                  ann.fontSizeOverride ??
+                  (ann.kind === 'distance' ? distanceFontSize : noteFontSize);
+                const isSel =
+                  (selection?.kind === 'annotation' && selection.id === ann.id) ||
+                  (selection?.kind === 'marquee' &&
+                    selection.annotationIds.includes(ann.id));
+                // Keep text readable (never upside-down) when rotated 135°/180°/225°
+                const displayAngle =
+                  ann.angle > 90 && ann.angle < 270
+                    ? (ann.angle + 180) % 360
+                    : ann.angle;
+
+                return (
+                  <g
+                    key={`ann-${ann.id}`}
+                    transform={`translate(${ax}, ${ay}) rotate(${displayAngle})`}
+                    onPointerDown={(e) => handleAnnotationPointerDown(e, ann.id)}
+                    style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
+                  >
+                    <text
+                      x={0}
+                      y={0}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={fSize}
+                      fontWeight={ann.kind === 'distance' ? 600 : 500}
+                      fontFamily={
+                        ann.kind === 'distance'
+                          ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+                          : undefined
+                      }
+                      fill={isSel ? '#2563eb' : fill}
+                      stroke="#ffffff"
+                      strokeWidth={Math.max(2.6, fSize * 0.25)}
+                      paintOrder="stroke"
+                    >
+                      {ann.text}
+                    </text>
+                    {isSel && (
+                      <rect
+                        data-editor-only="true"
+                        x={-Math.max(18, ann.text.length * fSize * 0.42)}
+                        y={-fSize * 0.72}
+                        width={Math.max(36, ann.text.length * fSize * 0.84)}
+                        height={fSize * 1.44}
+                        rx={3}
+                        fill="none"
+                        stroke="#2563eb"
+                        strokeWidth={1.4}
+                        strokeDasharray="3 2"
+                      />
+                    )}
+                  </g>
+                );
+              })}
             </g>
           </g>
 
@@ -1007,6 +1143,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       platformIds: selection.platformIds,
                       nodeIds: selection.nodeIds,
                       edgeIds: selection.edgeIds,
+                      annotationIds: selection.annotationIds,
                     },
                     lastGrid: g,
                     moved: false,
@@ -1090,8 +1227,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
               </g>
             )}
 
-            {/* Cursor integer-grid crosshair for draw_track / facility */}
-            {(tool === 'draw_track' || tool === 'facility') && cursorGrid && (
+            {/* Cursor integer-grid crosshair for draw_track / facility / annotation */}
+            {(tool === 'draw_track' ||
+              tool === 'facility' ||
+              tool === 'annotation') &&
+              cursorGrid && (
               <circle
                 cx={cursorGrid.x * gridCellPx}
                 cy={cursorGrid.y * gridCellPx}

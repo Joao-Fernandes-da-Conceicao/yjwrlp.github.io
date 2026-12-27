@@ -29,6 +29,8 @@ import { createDemoProject } from '../src/presets/demoProject';
 describe('Core integer-grid platform & track model', () => {
   it('supports odd car counts (e.g. 7-car platforms) with strictly integer center & outer-snapped integer ports', () => {
     const project = createEmptyProject();
+    // Explicitly test 1 grid/car (exact 7-grid odd platform)
+    project.settings.gridsPerCar = 1;
     const lineId = allocId(project);
     project.lines[lineId] = {
       id: lineId,
@@ -68,6 +70,16 @@ describe('Core integer-grid platform & track model', () => {
     expect(project.trackNodes[edgeA.sourceNodeId].x).toBe(6);
     expect(project.trackNodes[edgeA.targetNodeId].x).toBe(14);
     expect(project.trackNodes[edgeA.sourceNodeId].y).toBe(8);
+
+    // Also verify default elongated scale (1.5 grids/car -> 10.5 grids, integer ports ±6)
+    project.settings.gridsPerCar = 1.5;
+    syncAllPlatformPorts(project);
+    const elongatedSpan = getPlatformAxialSpan(project, p);
+    expect(elongatedSpan.gridLength).toBe(10.5);
+    expect(elongatedSpan.portStartAxial).toBe(-6);
+    expect(elongatedSpan.portEndAxial).toBe(6);
+    expect(project.trackNodes[edgeA.sourceNodeId].x).toBe(4);
+    expect(project.trackNodes[edgeA.targetNodeId].x).toBe(16);
   });
 
   it('derives side vs island vs standalone from slot occupancy and supports Spanish-solution dual bindings', () => {
@@ -107,6 +119,7 @@ describe('Core integer-grid platform & track model', () => {
 
   it('handles CrossPlatformPair unequal lengths (6 vs 7) with align_a, center, and align_b cleanly', () => {
     const project = createEmptyProject();
+    project.settings.gridsPerCar = 1;
     const res = placeStationTemplate(project, {
       preset: 'cross_platform',
       x: 20,

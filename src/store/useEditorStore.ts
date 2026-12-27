@@ -11,6 +11,7 @@ import {
   LineTextColor,
   OrientationDeg,
   PlatformEntity,
+  ProjectSettings,
   RailLineProject,
   SoftRefId,
   TrackEdge,
@@ -183,6 +184,7 @@ interface EditorStore {
   resetToDemo: () => void;
   resetToBlank: () => void;
   updateProjectTitle: (title: string) => void;
+  updateProjectSettings: (patch: Partial<ProjectSettings>) => void;
   markDirtyForAutosave: () => void;
   flushAutoSave: () => boolean;
   setSaveModalOpen: (open: boolean) => void;
@@ -656,6 +658,18 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     updateProjectTitle: (title) =>
       mutateWithHistory(set, (draft) => {
         draft.title = title;
+      }),
+
+    updateProjectSettings: (patch) =>
+      mutateWithHistory(set, (draft) => {
+        Object.assign(draft.settings, patch);
+        if (patch.gridsPerCar !== undefined) {
+          draft.settings.gridsPerCar = Math.max(
+            0.5,
+            Math.min(4, Number(patch.gridsPerCar) || 1.5),
+          );
+        }
+        syncAllPlatformPorts(draft);
       }),
 
     placeStationAt: (gx, gy) => {

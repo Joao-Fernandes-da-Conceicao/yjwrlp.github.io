@@ -171,7 +171,7 @@ export const LeftSidebar: React.FC = () => {
                   {activeTextColor === 'black' ? '黑字' : '白字'}
                 </button>
                 <span className="text-[11px] text-slate-400">
-                  → {activeCarCount}格
+                  → {activeCarCount * project.settings.gridsPerCar}格
                 </span>
               </div>
             </div>

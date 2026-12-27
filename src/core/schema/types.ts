@@ -220,11 +220,11 @@ export interface RailLineProject {
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
   gridCellPx: 18,
-  gridsPerCar: 1,
+  gridsPerCar: 1.5,
   mainlineTrackGapGrids: 2,
   islandTrackGapGrids: 4,
-  islandRenderThickness: 2.2,
-  sideRenderThickness: 1.1,
+  islandRenderThickness: 1.85,
+  sideRenderThickness: 0.95,
   cornerRadiusPx: 9,
 };
 

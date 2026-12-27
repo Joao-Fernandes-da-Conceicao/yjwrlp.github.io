@@ -54,6 +54,7 @@ export const RightInspector: React.FC = () => {
   const removeStationNote = useEditorStore((s) => s.removeStationNote);
   const groupSelectionIntoStation = useEditorStore((s) => s.groupSelectionIntoStation);
   const updateProjectTitle = useEditorStore((s) => s.updateProjectTitle);
+  const updateProjectSettings = useEditorStore((s) => s.updateProjectSettings);
 
   const lines = Object.values(project.lines);
   const stations = Object.values(project.stations);
@@ -87,6 +88,64 @@ export const RightInspector: React.FC = () => {
                 onChange={(e) => updateProjectTitle(e.target.value)}
                 className="w-full px-2 py-1.5 border border-slate-200 rounded bg-white"
               />
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+              <div className="font-semibold text-slate-700">站台显示比例设置</div>
+              <div>
+                <div className="text-slate-500 mb-1">
+                  每节车厢占格数（当前：{project.settings.gridsPerCar} 格/节）
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {[1, 1.5, 2, 2.5].map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateProjectSettings({ gridsPerCar: val })}
+                      className={`py-1 rounded border cursor-pointer ${
+                        project.settings.gridsPerCar === val
+                          ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {val}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="block">
+                  <span className="text-slate-500">岛式厚度(格)</span>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={1}
+                    max={3}
+                    value={project.settings.islandRenderThickness}
+                    onChange={(e) =>
+                      updateProjectSettings({
+                        islandRenderThickness: Number(e.target.value),
+                      })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">侧式厚度(格)</span>
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={0.5}
+                    max={2}
+                    value={project.settings.sideRenderThickness}
+                    onChange={(e) =>
+                      updateProjectSettings({
+                        sideRenderThickness: Number(e.target.value),
+                      })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                  />
+                </label>
+              </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 space-y-1.5">
               <div className="font-semibold text-slate-700">快捷操作说明</div>

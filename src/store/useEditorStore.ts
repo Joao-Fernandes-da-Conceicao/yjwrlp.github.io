@@ -54,6 +54,15 @@ import {
   StationTemplateKind,
   upgradeIslandToSpanish,
 } from '../core/macros/templates';
+import {
+  ClipboardSnapshot,
+  deleteSubgraph,
+  extractClipboardSnapshot,
+  moveSubgraphByGridDelta,
+  pasteClipboardSnapshot,
+  selectSubgraphInGridRect,
+  SubgraphSelection,
+} from '../core/macros/clipboard';
 import { createDemoProject } from '../presets/demoProject';
 import {
   deleteLocalSlot,
@@ -87,7 +96,13 @@ export type SelectionTarget =
   | { kind: 'node'; id: EntityId }
   | { kind: 'lineNode'; id: EntityId }
   | { kind: 'station'; id: EntityId }
-  | { kind: 'multi_platforms'; ids: EntityId[] };
+  | { kind: 'multi_platforms'; ids: EntityId[] }
+  | {
+      kind: 'marquee';
+      platformIds: EntityId[];
+      nodeIds: EntityId[];
+      edgeIds: EntityId[];
+    };
 
 export interface ViewportState {
   panX: number;
@@ -135,6 +150,10 @@ interface EditorStore {
 
   lastBindReport: AutoBindReport | null;
   toastMessage: string | null;
+
+  // Clipboard for range copy/paste
+  clipboard: ClipboardSnapshot | null;
+  pasteCount: number;
 
   // Local persistence & multi-slot save system
   activeSlotId: string;
@@ -198,7 +217,12 @@ interface EditorStore {
   drawTrackBetween: (start: GridVec, end: GridVec) => void;
   applyFacilityAt: (gx: number, gy: number) => void;
   moveSelectedPlatformsLive: (platformIds: EntityId[], dx: number, dy: number) => void;
+  moveSubgraphLive: (sel: SubgraphSelection, dx: number, dy: number) => void;
   moveTrackNodeLive: (nodeId: EntityId, gx: number, gy: number) => void;
+  selectMarqueeRect: (x1: number, y1: number, x2: number, y2: number) => void;
+  copySelection: () => void;
+  pasteClipboard: () => void;
+  duplicateSelection: () => void;
   deleteSelection: () => void;
 
   // Entity mutations
@@ -306,6 +330,63 @@ const BIAS_LABELS: Record<RoutingBias, string> = {
   direct: '直线',
 };
 
+function selectionToSubgraph(
+  project: RailLineProject,
+  sel: SelectionTarget | null,
+): SubgraphSelection | null {
+  if (!sel) return null;
+  if (sel.kind === 'marquee') {
+    return {
+      platformIds: sel.platformIds,
+      nodeIds: sel.nodeIds,
+      edgeIds: sel.edgeIds,
+    };
+  }
+  if (sel.kind === 'platform') {
+    return { platformIds: [sel.id], nodeIds: [], edgeIds: [] };
+  }
+  if (sel.kind === 'multi_platforms') {
+    return { platformIds: sel.ids, nodeIds: [], edgeIds: [] };
+  }
+  if (sel.kind === 'pair') {
+    const pair = project.crossPlatformPairs[sel.id];
+    if (!pair) return null;
+    return {
+      platformIds: [pair.platformAId, pair.platformBId],
+      nodeIds: [],
+      edgeIds: [],
+    };
+  }
+  if (sel.kind === 'lineNode') {
+    const pIds = Object.values(project.platforms)
+      .filter((p) => p.lineNodeId === sel.id)
+      .map((p) => p.id);
+    return pIds.length > 0 ? { platformIds: pIds, nodeIds: [], edgeIds: [] } : null;
+  }
+  if (sel.kind === 'station') {
+    const lnIds = new Set(
+      Object.values(project.lineNodes)
+        .filter((ln) => ln.stationId === sel.id)
+        .map((ln) => ln.id),
+    );
+    const pIds = Object.values(project.platforms)
+      .filter((p) => p.lineNodeId !== UNBOUND_ID && lnIds.has(p.lineNodeId))
+      .map((p) => p.id);
+    return pIds.length > 0 ? { platformIds: pIds, nodeIds: [], edgeIds: [] } : null;
+  }
+  if (sel.kind === 'edge') {
+    return {
+      platformIds: [],
+      nodeIds: [],
+      edgeIds: sel.chainEdgeIds ?? [sel.id],
+    };
+  }
+  if (sel.kind === 'node') {
+    return { platformIds: [], nodeIds: [sel.id], edgeIds: [] };
+  }
+  return null;
+}
+
 function mutateWithHistory(
   set: (fn: (state: EditorStore) => Partial<EditorStore>) => void,
   recipe: (draft: RailLineProject) => void,
@@ -373,6 +454,9 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     lastBindReport: null,
     toastMessage: null,
+
+    clipboard: null,
+    pasteCount: 0,
 
     setTool: (tool) => set({ tool }),
     setStationPreset: (stationPreset) => set({ stationPreset, tool: 'place_station' }),
@@ -853,6 +937,15 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       }));
     },
 
+    moveSubgraphLive: (sel, dx, dy) => {
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          moveSubgraphByGridDelta(draft, sel, dx, dy);
+        }),
+        saveStatus: 'saving',
+      }));
+    },
+
     moveTrackNodeLive: (nodeId, gx, gy) => {
       set((state) => ({
         project: produce(state.project, (draft) => {
@@ -865,11 +958,102 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       }));
     },
 
+    selectMarqueeRect: (x1, y1, x2, y2) => {
+      const sub = selectSubgraphInGridRect(get().project, x1, y1, x2, y2);
+      const total =
+        sub.platformIds.length + sub.nodeIds.length + sub.edgeIds.length;
+      if (total === 0) {
+        set({ selection: null });
+        return;
+      }
+      set({
+        selection: {
+          kind: 'marquee',
+          platformIds: sub.platformIds,
+          nodeIds: sub.nodeIds,
+          edgeIds: sub.edgeIds,
+        },
+        toastMessage: `已框选 ${sub.platformIds.length} 个站台 · ${sub.nodeIds.length} 个节点 · ${sub.edgeIds.length} 段轨道`,
+      });
+    },
+
+    copySelection: () => {
+      const s = get();
+      const sub = selectionToSubgraph(s.project, s.selection);
+      if (!sub) {
+        set({ toastMessage: '请先选中或框选要复制的站台/轨道' });
+        return;
+      }
+      const snap = extractClipboardSnapshot(s.project, sub);
+      if (!snap) {
+        set({ toastMessage: '当前选区没有可复制的图元' });
+        return;
+      }
+      set({
+        clipboard: snap,
+        pasteCount: 0,
+        toastMessage: `已复制 ${snap.platforms.length} 个站台、${snap.trackEdges.length} 段轨道（按 Ctrl+V 粘贴）`,
+      });
+    },
+
+    pasteClipboard: () => {
+      const s = get();
+      if (!s.clipboard) {
+        set({ toastMessage: '剪贴板为空，请先按 Ctrl+C 复制选区' });
+        return;
+      }
+      const step = s.pasteCount + 1;
+      const offset = step * 4;
+      let pasted: SubgraphSelection = { platformIds: [], nodeIds: [], edgeIds: [] };
+      mutateWithHistory(set, (draft) => {
+        pasted = pasteClipboardSnapshot(draft, s.clipboard!, offset, offset);
+      });
+      set({
+        pasteCount: step,
+        selection: {
+          kind: 'marquee',
+          platformIds: pasted.platformIds,
+          nodeIds: pasted.nodeIds,
+          edgeIds: pasted.edgeIds,
+        },
+        toastMessage: `已粘贴 ${pasted.platformIds.length} 个站台、${pasted.edgeIds.length} 段轨道（可直接拖动微调位置）`,
+      });
+    },
+
+    duplicateSelection: () => {
+      const s = get();
+      const sub = selectionToSubgraph(s.project, s.selection);
+      if (!sub) return;
+      const snap = extractClipboardSnapshot(s.project, sub);
+      if (!snap) return;
+      let pasted: SubgraphSelection = { platformIds: [], nodeIds: [], edgeIds: [] };
+      mutateWithHistory(set, (draft) => {
+        pasted = pasteClipboardSnapshot(draft, snap, 4, 4);
+      });
+      set({
+        clipboard: snap,
+        pasteCount: 1,
+        selection: {
+          kind: 'marquee',
+          platformIds: pasted.platformIds,
+          nodeIds: pasted.nodeIds,
+          edgeIds: pasted.edgeIds,
+        },
+        toastMessage: `已快速复制副本（${pasted.platformIds.length} 站台 / ${pasted.edgeIds.length} 股道）`,
+      });
+    },
+
     deleteSelection: () => {
       const sel = get().selection;
       if (!sel) return;
       mutateWithHistory(set, (draft) => {
-        if (sel.kind === 'platform') {
+        if (sel.kind === 'marquee') {
+          deleteSubgraph(draft, {
+            platformIds: sel.platformIds,
+            nodeIds: sel.nodeIds,
+            edgeIds: sel.edgeIds,
+          });
+        } else if (sel.kind === 'platform') {
           deletePlatform(draft, sel.id);
         } else if (sel.kind === 'multi_platforms') {
           for (const pid of sel.ids) deletePlatform(draft, pid);
@@ -1188,6 +1372,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       let ids: EntityId[] = [];
       if (sel.kind === 'platform') ids = [sel.id];
       else if (sel.kind === 'multi_platforms') ids = sel.ids;
+      else if (sel.kind === 'marquee') ids = sel.platformIds;
       else if (sel.kind === 'pair') {
         const pair = get().project.crossPlatformPairs[sel.id];
         if (pair) ids = [pair.platformAId, pair.platformBId];

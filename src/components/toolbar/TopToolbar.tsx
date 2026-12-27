@@ -2,6 +2,8 @@ import React, { useRef } from 'react';
 import {
   BookOpen,
   Check,
+  ClipboardPaste,
+  Copy,
   Download,
   FileJson,
   FolderOpen,
@@ -73,6 +75,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const pastLen = useEditorStore((s) => s.past.length);
   const futureLen = useEditorStore((s) => s.future.length);
   const selection = useEditorStore((s) => s.selection);
+  const hasClipboard = useEditorStore((s) => s.clipboard !== null);
   const showGrid = useEditorStore((s) => s.showGrid);
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
@@ -91,6 +94,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
+  const copySelection = useEditorStore((s) => s.copySelection);
+  const pasteClipboard = useEditorStore((s) => s.pasteClipboard);
   const deleteSelection = useEditorStore((s) => s.deleteSelection);
   const toggleGrid = useEditorStore((s) => s.toggleGrid);
   const toggleVirtualNodes = useEditorStore((s) => s.toggleVirtualNodes);
@@ -224,6 +229,22 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
             title="重做 (Ctrl+Y)"
           >
             <Redo2 className="w-4 h-4" />
+          </button>
+          <button
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+            disabled={!selection}
+            onClick={copySelection}
+            title="复制选中/框选范围 (Ctrl+C)"
+          >
+            <Copy className="w-4 h-4" />
+          </button>
+          <button
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+            disabled={!hasClipboard}
+            onClick={pasteClipboard}
+            title="粘贴剪贴板内容 (Ctrl+V)"
+          >
+            <ClipboardPaste className="w-4 h-4" />
           </button>
           <button
             className="p-1.5 rounded text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   ArrowLeftRight,
   Building2,
+  ClipboardPaste,
+  Copy,
   GitBranch,
   Layers,
   Merge,
@@ -34,6 +36,8 @@ export const RightInspector: React.FC = () => {
 
   const setSelection = useEditorStore((s) => s.setSelection);
   const selectTrackChain = useEditorStore((s) => s.selectTrackChain);
+  const copySelection = useEditorStore((s) => s.copySelection);
+  const duplicateSelection = useEditorStore((s) => s.duplicateSelection);
   const deleteSelection = useEditorStore((s) => s.deleteSelection);
   const updatePlatform = useEditorStore((s) => s.updatePlatform);
   const updateLine = useEditorStore((s) => s.updateLine);
@@ -233,6 +237,14 @@ export const RightInspector: React.FC = () => {
                   <kbd className="px-1 bg-white border rounded">T</kbd> 画轨道 ·{' '}
                   <kbd className="px-1 bg-white border rounded">M</kbd> 配线设施
                 </li>
+                <li>
+                  选择模式下在空白处按住拖动可<strong>框选范围</strong>，框内拖动整体移动
+                </li>
+                <li>
+                  <kbd className="px-1 bg-white border rounded">Ctrl+C</kbd> /{' '}
+                  <kbd className="px-1 bg-white border rounded">Ctrl+V</kbd> 复制粘贴 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">Ctrl+D</kbd> 快速生成副本
+                </li>
                 <li>点击站台拖动可按整数格移动（按住 Alt 单独拖动单个站台或查看同台半台）</li>
                 <li>Shift + 点击多个站台后可一键组合为地铁站</li>
                 <li>双击任意一段轨道可选中整条连续轨道链 (TrackChain)</li>
@@ -240,6 +252,70 @@ export const RightInspector: React.FC = () => {
                 <li>按住 <kbd className="px-1 bg-white border rounded">空格</kbd> 或鼠标中键拖动画布，滚轮缩放</li>
               </ul>
             </div>
+          </div>
+        )}
+
+        {/* Marquee range selection */}
+        {selection?.kind === 'marquee' && (
+          <div className="space-y-3">
+            <div className="font-semibold text-slate-800">
+              范围框选（可直接拖动蓝色框整体移动）
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <div className="text-base font-bold text-slate-800">
+                  {selection.platformIds.length}
+                </div>
+                <div className="text-[10px] text-slate-500">站台</div>
+              </div>
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <div className="text-base font-bold text-slate-800">
+                  {selection.nodeIds.length}
+                </div>
+                <div className="text-[10px] text-slate-500">虚拟/道岔点</div>
+              </div>
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <div className="text-base font-bold text-slate-800">
+                  {selection.edgeIds.length}
+                </div>
+                <div className="text-[10px] text-slate-500">股道段</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                onClick={copySelection}
+                className="flex items-center justify-center gap-1 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>复制 (Ctrl+C)</span>
+              </button>
+              <button
+                onClick={duplicateSelection}
+                className="flex items-center justify-center gap-1 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 font-medium cursor-pointer"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span>副本 (Ctrl+D)</span>
+              </button>
+            </div>
+
+            {selection.platformIds.length > 0 && (
+              <button
+                onClick={() => groupSelectionIntoStation()}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium cursor-pointer"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>将框选站台组合为同一地铁站</span>
+              </button>
+            )}
+
+            <button
+              onClick={deleteSelection}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>删除框选全部内容 (Delete)</span>
+            </button>
           </div>
         )}
 

@@ -18,6 +18,7 @@ import {
   getStationGridBounds,
 } from '../../core/topology/analysis';
 import { useEditorStore } from '../../store/useEditorStore';
+import { SubgraphSelection } from '../../core/macros/clipboard';
 import { CrossPlatformSvg, StandalonePlatformSvg } from './PlatformRenderer';
 import { BufferStopSvg, PortalBracketSvg } from './TrackSymbols';
 
@@ -32,6 +33,17 @@ type DragState =
       startClientY: number;
       origPanX: number;
       origPanY: number;
+    }
+  | {
+      kind: 'marquee';
+      startWorld: Point2D;
+      currWorld: Point2D;
+    }
+  | {
+      kind: 'subgraph';
+      sel: SubgraphSelection;
+      lastGrid: GridVec;
+      moved: boolean;
     }
   | {
       kind: 'platforms';
@@ -83,6 +95,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const applyFacilityAt = useEditorStore((s) => s.applyFacilityAt);
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot);
   const moveSelectedPlatformsLive = useEditorStore((s) => s.moveSelectedPlatformsLive);
+  const moveSubgraphLive = useEditorStore((s) => s.moveSubgraphLive);
+  const selectMarqueeRect = useEditorStore((s) => s.selectMarqueeRect);
   const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
 
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -134,13 +148,19 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const noteFontSize = Math.max(10, Math.round(stationFontSize * 0.78 * 10) / 10);
   const hubTitleFontSize = Math.max(10, Math.round(stationFontSize * 0.85 * 10) / 10);
 
-  const clientToGrid = (clientX: number, clientY: number): GridVec => {
+  const clientToWorld = (clientX: number, clientY: number): Point2D => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
-    const worldX = (clientX - rect.left - viewport.panX) / viewport.zoom;
-    const worldY = (clientY - rect.top - viewport.panY) / viewport.zoom;
-    return pixelToGrid(worldX, worldY, gridCellPx);
+    return {
+      x: (clientX - rect.left - viewport.panX) / viewport.zoom,
+      y: (clientY - rect.top - viewport.panY) / viewport.zoom,
+    };
+  };
+
+  const clientToGrid = (clientX: number, clientY: number): GridVec => {
+    const w = clientToWorld(clientX, clientY);
+    return pixelToGrid(w.x, w.y, gridCellPx);
   };
 
   // Unified depth-sorted render list across tracks (elevation) and platforms (zLayer)
@@ -157,9 +177,50 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
       } else {
         s.add(selection.id);
       }
+    } else if (selection?.kind === 'marquee') {
+      selection.edgeIds.forEach((id) => s.add(id));
     }
     return s;
   }, [selection]);
+
+  const marqueeBoundsPx = useMemo(() => {
+    if (selection?.kind !== 'marquee') return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const pid of selection.platformIds) {
+      const p = project.platforms[pid];
+      if (!p) continue;
+      minX = Math.min(minX, (p.x - 4) * gridCellPx);
+      maxX = Math.max(maxX, (p.x + 4) * gridCellPx);
+      minY = Math.min(minY, (p.y - 2) * gridCellPx);
+      maxY = Math.max(maxY, (p.y + 2) * gridCellPx);
+    }
+    for (const nid of selection.nodeIds) {
+      const n = project.trackNodes[nid];
+      if (!n) continue;
+      minX = Math.min(minX, n.x * gridCellPx - 10);
+      maxX = Math.max(maxX, n.x * gridCellPx + 10);
+      minY = Math.min(minY, n.y * gridCellPx - 10);
+      maxY = Math.max(maxY, n.y * gridCellPx + 10);
+    }
+    for (const eid of selection.edgeIds) {
+      const e = project.trackEdges[eid];
+      if (!e) continue;
+      for (const nid of [e.sourceNodeId, e.targetNodeId]) {
+        const n = project.trackNodes[nid];
+        if (!n) continue;
+        minX = Math.min(minX, n.x * gridCellPx - 8);
+        maxX = Math.max(maxX, n.x * gridCellPx + 8);
+        minY = Math.min(minY, n.y * gridCellPx - 8);
+        maxY = Math.max(maxY, n.y * gridCellPx + 8);
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX - 6, y: minY - 6, w: maxX - minX + 12, h: maxY - minY + 12 };
+  }, [selection, project, gridCellPx]);
 
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
@@ -222,8 +283,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
       return;
     }
 
-    // Select tool clicking blank background clears selection
-    setSelection(null);
+    // Select tool on blank background: start marquee box drag-selection
+    const w = clientToWorld(e.clientX, e.clientY);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'marquee', startWorld: w, currWorld: w });
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -242,9 +305,26 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
       return;
     }
 
+    if (drag.kind === 'marquee') {
+      const w = clientToWorld(e.clientX, e.clientY);
+      setDrag({ ...drag, currWorld: w });
+      return;
+    }
+
     if (drag.kind === 'draw_track') {
       if (drag.currGrid.x !== g.x || drag.currGrid.y !== g.y) {
         setDrag({ ...drag, currGrid: g });
+      }
+      return;
+    }
+
+    if (drag.kind === 'subgraph') {
+      const dx = g.x - drag.lastGrid.x;
+      const dy = g.y - drag.lastGrid.y;
+      if (dx !== 0 || dy !== 0) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveSubgraphLive(drag.sel, dx, dy);
+        setDrag({ ...drag, lastGrid: g, moved: true });
       }
       return;
     }
@@ -276,6 +356,18 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     }
     if (drag.kind === 'draw_track') {
       drawTrackBetween(drag.startGrid, drag.currGrid);
+    } else if (drag.kind === 'marquee') {
+      const dist = Math.hypot(
+        drag.currWorld.x - drag.startWorld.x,
+        drag.currWorld.y - drag.startWorld.y,
+      );
+      if (dist < 5) {
+        setSelection(null);
+      } else {
+        const g1 = pixelToGrid(drag.startWorld.x, drag.startWorld.y, gridCellPx);
+        const g2 = pixelToGrid(drag.currWorld.x, drag.currWorld.y, gridCellPx);
+        selectMarqueeRect(g1.x, g1.y, g2.x, g2.y);
+      }
     }
     setDrag(null);
   };
@@ -289,6 +381,28 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
     const p = project.platforms[platformId];
     if (!p) return;
+
+    // If platform is already inside an active marquee range selection, drag the ENTIRE range together!
+    if (
+      !e.shiftKey &&
+      !e.altKey &&
+      selection?.kind === 'marquee' &&
+      selection.platformIds.includes(platformId)
+    ) {
+      const g = clientToGrid(e.clientX, e.clientY);
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setDrag({
+        kind: 'subgraph',
+        sel: {
+          platformIds: selection.platformIds,
+          nodeIds: selection.nodeIds,
+          edgeIds: selection.edgeIds,
+        },
+        lastGrid: g,
+        moved: false,
+      });
+      return;
+    }
 
     // Shift-click toggles multi-platform selection (for grouping into a Station)
     if (e.shiftKey) {
@@ -334,15 +448,37 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     if (tool !== 'select' || e.button !== 0 || spaceDownRef.current) return;
     e.stopPropagation();
 
+    const pair = project.crossPlatformPairs[pairId];
+    if (!pair) return;
+
+    // If pair is inside an active marquee range selection, drag the whole range together!
+    if (
+      !e.altKey &&
+      selection?.kind === 'marquee' &&
+      (selection.platformIds.includes(pair.platformAId) ||
+        selection.platformIds.includes(pair.platformBId))
+    ) {
+      const g = clientToGrid(e.clientX, e.clientY);
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setDrag({
+        kind: 'subgraph',
+        sel: {
+          platformIds: selection.platformIds,
+          nodeIds: selection.nodeIds,
+          edgeIds: selection.edgeIds,
+        },
+        lastGrid: g,
+        moved: false,
+      });
+      return;
+    }
+
     // Alt-click inspects the individual half platform; normal click selects the CrossPlatformPair
     if (e.altKey) {
       setSelection({ kind: 'platform', id: platformId });
     } else {
       setSelection({ kind: 'pair', id: pairId });
     }
-
-    const pair = project.crossPlatformPairs[pairId];
-    if (!pair) return;
 
     const g = clientToGrid(e.clientX, e.clientY);
     svgRef.current?.setPointerCapture(e.pointerId);
@@ -358,6 +494,27 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     if (e.button !== 0 || spaceDownRef.current) return;
     if (tool === 'draw_track' || tool === 'facility') return; // let canvas handle drawing/facility click
     e.stopPropagation();
+
+    // If node is inside active marquee selection, drag entire range together
+    if (
+      selection?.kind === 'marquee' &&
+      selection.nodeIds.includes(nodeId)
+    ) {
+      const g = clientToGrid(e.clientX, e.clientY);
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setDrag({
+        kind: 'subgraph',
+        sel: {
+          platformIds: selection.platformIds,
+          nodeIds: selection.nodeIds,
+          edgeIds: selection.edgeIds,
+        },
+        lastGrid: g,
+        moved: false,
+      });
+      return;
+    }
+
     setSelection({ kind: 'node', id: nodeId });
     const node = project.trackNodes[nodeId];
     if (!node || node.kind === 'port') return;
@@ -647,7 +804,9 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   const isSel =
                     (selection?.kind === 'platform' && selection.id === p.id) ||
                     (selection?.kind === 'multi_platforms' &&
-                      selection.ids.includes(p.id));
+                      selection.ids.includes(p.id)) ||
+                    (selection?.kind === 'marquee' &&
+                      selection.platformIds.includes(p.id));
                   return (
                     <StandalonePlatformSvg
                       key={`p-${p.id}`}
@@ -662,7 +821,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 const pair = project.crossPlatformPairs[item.id];
                 if (!pair) return null;
                 const isPairSel =
-                  selection?.kind === 'pair' && selection.id === pair.id;
+                  (selection?.kind === 'pair' && selection.id === pair.id) ||
+                  (selection?.kind === 'marquee' &&
+                    (selection.platformIds.includes(pair.platformAId) ||
+                      selection.platformIds.includes(pair.platformBId)));
                 const selPlatId =
                   selection?.kind === 'platform' ? selection.id : null;
                 return (
@@ -772,7 +934,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
           <g data-editor-only="true">
             {showVirtualNodes &&
               editorHandleNodes.map((n) => {
-                const isSel = selection?.kind === 'node' && selection.id === n.id;
+                const isSel =
+                  (selection?.kind === 'node' && selection.id === n.id) ||
+                  (selection?.kind === 'marquee' &&
+                    selection.nodeIds.includes(n.id));
                 const px = n.x * gridCellPx;
                 const py = n.y * gridCellPx;
                 const isTurnout = n.kind === 'turnout';
@@ -815,6 +980,56 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   </g>
                 );
               })}
+
+            {/* Active Marquee Selection Grab Box (drag anywhere inside to move whole range) */}
+            {selection?.kind === 'marquee' && marqueeBoundsPx && (
+              <rect
+                x={marqueeBoundsPx.x}
+                y={marqueeBoundsPx.y}
+                width={marqueeBoundsPx.w}
+                height={marqueeBoundsPx.h}
+                rx={6}
+                fill="#2563eb"
+                fillOpacity={0.06}
+                stroke="#2563eb"
+                strokeWidth={1.6}
+                strokeDasharray="6 4"
+                style={{ cursor: 'move' }}
+                onPointerDown={(e) => {
+                  if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
+                    return;
+                  e.stopPropagation();
+                  const g = clientToGrid(e.clientX, e.clientY);
+                  svgRef.current?.setPointerCapture(e.pointerId);
+                  setDrag({
+                    kind: 'subgraph',
+                    sel: {
+                      platformIds: selection.platformIds,
+                      nodeIds: selection.nodeIds,
+                      edgeIds: selection.edgeIds,
+                    },
+                    lastGrid: g,
+                    moved: false,
+                  });
+                }}
+              />
+            )}
+
+            {/* Live Marquee Drag Rectangle */}
+            {drag?.kind === 'marquee' && (
+              <rect
+                x={Math.min(drag.startWorld.x, drag.currWorld.x)}
+                y={Math.min(drag.startWorld.y, drag.currWorld.y)}
+                width={Math.abs(drag.currWorld.x - drag.startWorld.x)}
+                height={Math.abs(drag.currWorld.y - drag.startWorld.y)}
+                fill="#2563eb"
+                fillOpacity={0.12}
+                stroke="#2563eb"
+                strokeWidth={1.5}
+                strokeDasharray="5 3"
+                style={{ pointerEvents: 'none' }}
+              />
+            )}
 
             {/* Live track drawing preview */}
             {previewTrackPaths.map((seg, idx) => (

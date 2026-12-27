@@ -26,6 +26,9 @@ export const App: React.FC = () => {
   const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
+  const copySelection = useEditorStore((s) => s.copySelection);
+  const pasteClipboard = useEditorStore((s) => s.pasteClipboard);
+  const duplicateSelection = useEditorStore((s) => s.duplicateSelection);
   const deleteSelection = useEditorStore((s) => s.deleteSelection);
   const flipPortalNode = useEditorStore((s) => s.flipPortalNode);
   const resetViewport = useEditorStore((s) => s.resetViewport);
@@ -91,6 +94,21 @@ export const App: React.FC = () => {
         else undo();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        copySelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        pasteClipboard();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        duplicateSelection();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
@@ -118,6 +136,9 @@ export const App: React.FC = () => {
     cycleRoutingBias,
     undo,
     redo,
+    copySelection,
+    pasteClipboard,
+    duplicateSelection,
     deleteSelection,
     flipPortalNode,
     flushAutoSave,

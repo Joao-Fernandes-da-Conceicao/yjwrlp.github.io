@@ -25,6 +25,12 @@ import {
   splitTrackEdgeAtGrid,
   upgradeIslandToSpanish,
 } from '../src/core/macros/templates';
+import {
+  extractClipboardSnapshot,
+  moveSubgraphByGridDelta,
+  pasteClipboardSnapshot,
+  selectSubgraphInGridRect,
+} from '../src/core/macros/clipboard';
 import { createDemoProject } from '../src/presets/demoProject';
 
 describe('Core integer-grid platform & track model', () => {
@@ -334,5 +340,69 @@ describe('Core integer-grid platform & track model', () => {
     expect(lowPlatIdx).toBeGreaterThanOrEqual(0);
     expect(midTrackIdx).toBeGreaterThan(lowPlatIdx); // -2 track draws ABOVE -3 platform!
     expect(highPlatIdx).toBeGreaterThan(midTrackIdx); // -1 platform draws ABOVE -2 track!
+  });
+
+  it('supports marquee range selection, batch integer-grid move, and ID-remapped copy/paste', () => {
+    const project = createEmptyProject();
+    const lineA = allocId(project);
+    project.lines[lineA] = {
+      id: lineA,
+      name: '1号线',
+      color: '#e5a100',
+      textColor: 'black',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+
+    const st = placeStationTemplate(project, {
+      preset: 'spanish',
+      x: 10,
+      y: 10,
+      lineId: lineA,
+      stationName: '公园前',
+    });
+    const portR =
+      project.trackNodes[project.trackEdges[st.trackEdgeIds[0]].targetNodeId];
+    connectGridPointsOctilinear(
+      project,
+      { x: portR.x, y: portR.y },
+      { x: portR.x + 8, y: portR.y + 1 },
+      { lineId: lineA, bias: 'near_source' },
+    );
+
+    const origPlatCount = Object.keys(project.platforms).length;
+    const origEdgeCount = Object.keys(project.trackEdges).length;
+
+    // 1) Marquee select whole Spanish station + attached narrowing virtual nodes
+    const sel = selectSubgraphInGridRect(project, 0, 0, 35, 25);
+    expect(sel.platformIds).toHaveLength(3);
+    expect(sel.nodeIds.length).toBeGreaterThanOrEqual(2);
+    expect(sel.edgeIds.length).toBeGreaterThanOrEqual(4);
+
+    // 2) Copy & paste at (+10, +20)
+    const snap = extractClipboardSnapshot(project, sel);
+    expect(snap).not.toBeNull();
+    const pasted = pasteClipboardSnapshot(project, snap!, 10, 20);
+
+    expect(pasted.platformIds).toHaveLength(3);
+    expect(Object.keys(project.platforms).length).toBe(origPlatCount * 2);
+    expect(Object.keys(project.trackEdges).length).toBe(origEdgeCount * 2);
+
+    // Zero ID collision between original & pasted platforms, and Line ref preserved!
+    const origSet = new Set(sel.platformIds);
+    for (const pid of pasted.platformIds) {
+      expect(origSet.has(pid)).toBe(false);
+      const p = project.platforms[pid];
+      expect(Number.isInteger(p.x)).toBe(true);
+      expect(Number.isInteger(p.y)).toBe(true);
+      expect(project.lineNodes[p.lineNodeId].lineId).toBe(lineA);
+    }
+
+    // 3) Batch move pasted subgraph by (+5, -2)
+    const beforeX = project.platforms[pasted.platformIds[0]].x;
+    const beforeY = project.platforms[pasted.platformIds[0]].y;
+    moveSubgraphByGridDelta(project, pasted, 5, -2);
+    expect(project.platforms[pasted.platformIds[0]].x).toBe(beforeX + 5);
+    expect(project.platforms[pasted.platformIds[0]].y).toBe(beforeY - 2);
   });
 });

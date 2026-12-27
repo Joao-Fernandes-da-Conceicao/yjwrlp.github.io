@@ -256,7 +256,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
           <button
             onClick={toggleLegend}
             className={`p-1.5 rounded cursor-pointer ${showLegend ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
-            title="显示/隐藏图例浮层"
+            title={showLegend ? '图例已固定常显（点击切回自动隐藏）' : '图例当前自动隐藏（点击固定常显）'}
           >
             <BookOpen className="w-4 h-4" />
           </button>

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { BookOpen, Pin, PinOff } from 'lucide-react';
 import {
   EntityId,
   UNBOUND_ID,
@@ -70,6 +71,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const showGrid = useEditorStore((s) => s.showGrid);
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
+  const toggleLegend = useEditorStore((s) => s.toggleLegend);
   const cursorGrid = useEditorStore((s) => s.cursorGrid);
 
   const setSelection = useEditorStore((s) => s.setSelection);
@@ -84,7 +86,32 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
 
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [legendHovered, setLegendHovered] = useState(false);
+  const legendTimerRef = useRef<number | null>(null);
   const spaceDownRef = useRef(false);
+
+  const handleLegendEnter = () => {
+    if (legendTimerRef.current !== null) {
+      window.clearTimeout(legendTimerRef.current);
+      legendTimerRef.current = null;
+    }
+    setLegendHovered(true);
+  };
+
+  const handleLegendLeave = () => {
+    legendTimerRef.current = window.setTimeout(() => {
+      setLegendHovered(false);
+      legendTimerRef.current = null;
+    }, 180);
+  };
+
+  React.useEffect(() => {
+    return () => {
+      if (legendTimerRef.current !== null) {
+        window.clearTimeout(legendTimerRef.current);
+      }
+    };
+  }, []);
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -884,45 +911,79 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         </g>
       </svg>
 
-      {/* Floating Legend Card (toggleable) */}
-      {showLegend && (
-        <div className="absolute bottom-9 right-3 bg-white/95 backdrop-blur border border-slate-200 shadow-sm rounded-lg p-3 text-xs max-w-[270px] pointer-events-auto">
-          <div className="font-semibold text-slate-800 mb-1.5 flex items-center justify-between">
-            <span>{project.title} · 图例</span>
-            <span className="text-[10px] font-normal text-slate-400">
-              1节 = {project.settings.gridsPerCar}格
-            </span>
-          </div>
-          {linesList.length > 0 && (
-            <div className="space-y-1 mb-2">
-              {linesList.map((ln) => (
-                <div key={ln.id} className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="inline-block w-3.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: ln.color }}
-                    />
-                    <span className="truncate text-slate-700 font-medium">
-                      #{ln.id} {ln.name}
+      {/* Auto-hide Floating Legend (collapsed pill by default; hover to peek, click pin to keep open) */}
+      <div
+        className={`absolute bottom-3 right-3 z-10 transition-opacity ${
+          drag ? 'opacity-20 pointer-events-none' : 'opacity-100 pointer-events-auto'
+        }`}
+        onMouseEnter={handleLegendEnter}
+        onMouseLeave={handleLegendLeave}
+      >
+        {showLegend || legendHovered ? (
+          <div className="bg-white/95 backdrop-blur border border-slate-200 shadow-md rounded-lg p-3 text-xs max-w-[280px]">
+            <div className="font-semibold text-slate-800 mb-1.5 flex items-center justify-between gap-2">
+              <span className="truncate">{project.title} · 图例</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-normal text-slate-400">
+                  1节={project.settings.gridsPerCar}格
+                </span>
+                <button
+                  onClick={toggleLegend}
+                  className={`p-1 rounded cursor-pointer transition-colors ${
+                    showLegend
+                      ? 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                      : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                  }`}
+                  title={showLegend ? '取消固定（切回自动隐藏）' : '固定常显图例'}
+                >
+                  {showLegend ? (
+                    <Pin className="w-3 h-3" />
+                  ) : (
+                    <PinOff className="w-3 h-3" />
+                  )}
+                </button>
+              </div>
+            </div>
+            {linesList.length > 0 && (
+              <div className="space-y-1 mb-2">
+                {linesList.map((ln) => (
+                  <div key={ln.id} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="inline-block w-3.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: ln.color }}
+                      />
+                      <span className="truncate text-slate-700 font-medium">
+                        #{ln.id} {ln.name}
+                      </span>
+                    </div>
+                    <span className="text-slate-500 shrink-0">
+                      {ln.carCount}节
+                      {ln.meta?.trainTypeLabel ? ` (${ln.meta.trainTypeLabel})` : ''}
                     </span>
                   </div>
-                  <span className="text-slate-500 shrink-0">
-                    {ln.carCount}节
-                    {ln.meta?.trainTypeLabel ? ` (${ln.meta.trainTypeLabel})` : ''}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+            <div className="border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-500">
+              <div>
+                <span className="font-mono font-bold text-slate-800">( === )</span> 括号内为地上段，括号外为地下段
+              </div>
+              <div>编号/箭头居中：该侧站台仅下客 · X：备用/停用</div>
+              <div>半透明/全透明错位：上下叠落站台示意</div>
             </div>
-          )}
-          <div className="border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-500">
-            <div>
-              <span className="font-mono font-bold text-slate-800">( === )</span> 括号内为地上段，括号外为地下段
-            </div>
-            <div>编号/箭头居中：该侧站台仅下客 · X：备用/停用</div>
-            <div>半透明/全透明错位：上下叠落站台示意</div>
           </div>
-        </div>
-      )}
+        ) : (
+          <button
+            onClick={toggleLegend}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/90 backdrop-blur border border-slate-200 shadow-xs text-xs font-medium text-slate-600 hover:text-blue-600 hover:border-blue-300 cursor-pointer"
+            title="悬停自动展开图例，点击可固定常显"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>图例</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };

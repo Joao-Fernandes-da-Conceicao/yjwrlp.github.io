@@ -312,7 +312,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     viewport: { panX: 30, panY: 56, zoom: 0.62 },
     showGrid: true,
     showVirtualNodes: true,
-    showLegend: true,
+    showLegend: false,
     cursorGrid: null,
 
     lastBindReport: null,

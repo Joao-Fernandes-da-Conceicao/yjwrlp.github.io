@@ -235,6 +235,74 @@ export function findChainContainingEdge(
   return chains.find((c) => c.edgeIds.includes(edgeId)) ?? null;
 }
 
+export type UnifiedRenderItem =
+  | { kind: 'track_chain'; level: number; subOrder: 0; chain: TrackChain }
+  | { kind: 'platform'; level: number; subOrder: 1; id: EntityId }
+  | { kind: 'pair'; level: number; subOrder: 1; id: EntityId };
+
+/**
+ * Unify TrackChains (elevation) and Platforms / CrossPlatformPairs (zLayer)
+ * onto one shared vertical depth order:
+ * - Lower physical level always renders before higher physical level (Track vs Track,
+ *   Platform vs Platform, Track vs Platform, and Platform vs Track all obey the same rule!).
+ * - On the SAME physical level (elevation === zLayer), tracks render first (subOrder 0)
+ *   and platforms render right above them (subOrder 1) so a track's white grade-separation
+ *   Halo never clips its own same-floor platform border.
+ */
+export function buildUnifiedElevationRenderOrder(
+  project: RailLineProject,
+): UnifiedRenderItem[] {
+  const chains = extractTrackChains(project);
+  const pairedPlatformIds = new Set<EntityId>();
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    pairedPlatformIds.add(pair.platformAId);
+    pairedPlatformIds.add(pair.platformBId);
+  }
+
+  const items: UnifiedRenderItem[] = [];
+
+  for (const chain of chains) {
+    items.push({
+      kind: 'track_chain',
+      level: chain.elevation,
+      subOrder: 0,
+      chain,
+    });
+  }
+
+  for (const p of Object.values(project.platforms)) {
+    if (pairedPlatformIds.has(p.id)) continue;
+    items.push({
+      kind: 'platform',
+      level: p.zLayer,
+      subOrder: 1,
+      id: p.id,
+    });
+  }
+
+  for (const pair of Object.values(project.crossPlatformPairs)) {
+    const pA = project.platforms[pair.platformAId];
+    const pB = project.platforms[pair.platformBId];
+    const level = Math.max(pA?.zLayer ?? -2, pB?.zLayer ?? -2);
+    items.push({
+      kind: 'pair',
+      level,
+      subOrder: 1,
+      id: pair.id,
+    });
+  }
+
+  items.sort((a, b) => {
+    if (a.level !== b.level) return a.level - b.level;
+    if (a.subOrder !== b.subOrder) return a.subOrder - b.subOrder;
+    const keyA = a.kind === 'track_chain' ? a.chain.edgeIds[0] ?? 0 : a.id;
+    const keyB = b.kind === 'track_chain' ? b.chain.edgeIds[0] ?? 0 : b.id;
+    return keyA - keyB;
+  });
+
+  return items;
+}
+
 export interface AutoBindConflict {
   color: string;
   conflictingLineIds: EntityId[];

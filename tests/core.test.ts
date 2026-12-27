@@ -11,6 +11,7 @@ import {
 } from '../src/core/geometry/grid';
 import {
   autoBindLinesByColorAndConnectivity,
+  buildUnifiedElevationRenderOrder,
   derivePlatformTopology,
   extractTrackChains,
 } from '../src/core/topology/analysis';
@@ -274,5 +275,47 @@ describe('Core integer-grid platform & track model', () => {
     for (const pid of res2.platformIds) {
       expect(project.platforms[pid]).toBeUndefined();
     }
+  });
+
+  it('orders tracks and platforms uniformly by elevation/zLayer (upper track over lower platform & vice versa)', () => {
+    const project = createEmptyProject();
+    // Low platform at zLayer = -3
+    const lowPlatRes = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 20,
+      zLayer: -3,
+      color: '#c81e1e',
+    });
+    // High platform at zLayer = -1
+    const highPlatRes = placeStationTemplate(project, {
+      preset: 'island',
+      x: 22,
+      y: 22,
+      zLayer: -1,
+      color: '#1d6fd6',
+    });
+    // Crossing track at elevation = -2 (STRICTLY between low platform -3 and high platform -1!)
+    const midEdges = connectGridPointsOctilinear(
+      project,
+      { x: 20, y: 10 },
+      { x: 20, y: 30 },
+      { elevation: -2, color: '#15803d' },
+    );
+
+    const order = buildUnifiedElevationRenderOrder(project);
+    const lowPlatIdx = order.findIndex(
+      (i) => i.kind === 'platform' && i.id === lowPlatRes.platformIds[0],
+    );
+    const midTrackIdx = order.findIndex(
+      (i) => i.kind === 'track_chain' && i.chain.edgeIds.includes(midEdges[0]),
+    );
+    const highPlatIdx = order.findIndex(
+      (i) => i.kind === 'platform' && i.id === highPlatRes.platformIds[0],
+    );
+
+    expect(lowPlatIdx).toBeGreaterThanOrEqual(0);
+    expect(midTrackIdx).toBeGreaterThan(lowPlatIdx); // -2 track draws ABOVE -3 platform!
+    expect(highPlatIdx).toBeGreaterThan(midTrackIdx); // -1 platform draws ABOVE -2 track!
   });
 });

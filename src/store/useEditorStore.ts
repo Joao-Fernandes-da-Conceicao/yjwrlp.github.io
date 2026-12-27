@@ -957,7 +957,33 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         if (patch.isSeparated !== undefined) p.isSeparated = patch.isSeparated;
         if (patch.opacityMode !== undefined) p.opacityMode = patch.opacityMode;
         if (patch.customOpacity !== undefined) p.customOpacity = patch.customOpacity;
-        if (patch.zLayer !== undefined) p.zLayer = Math.round(patch.zLayer);
+        if (patch.zLayer !== undefined) {
+          const newZ = Math.round(patch.zLayer);
+          p.zLayer = newZ;
+          // Keep attached platform tracks synced on the same elevation level
+          const syncPlatTrackElev = (plat: PlatformEntity) => {
+            for (const eid of [plat.slotA.trackEdgeId, plat.slotB.trackEdgeId]) {
+              if (eid === UNBOUND_ID) continue;
+              const edge = draft.trackEdges[eid];
+              if (edge && edge.edgeKind === 'platform') {
+                edge.elevation = newZ;
+              }
+            }
+          };
+          syncPlatTrackElev(p);
+          // Also keep CrossPlatformPair partner half on the same physical zLayer
+          for (const pair of Object.values(draft.crossPlatformPairs)) {
+            if (pair.platformAId === p.id || pair.platformBId === p.id) {
+              const otherId =
+                pair.platformAId === p.id ? pair.platformBId : pair.platformAId;
+              const other = draft.platforms[otherId];
+              if (other) {
+                other.zLayer = newZ;
+                syncPlatTrackElev(other);
+              }
+            }
+          }
+        }
         if (patch.layerLabel !== undefined) p.layerLabel = patch.layerLabel;
         if (patch.lineNodeId !== undefined) p.lineNodeId = Math.max(0, Math.round(patch.lineNodeId));
         syncAllPlatformPorts(draft);

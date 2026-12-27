@@ -14,7 +14,7 @@ import {
   vectorToOrientation,
 } from '../../core/geometry/grid';
 import {
-  extractTrackChains,
+  buildUnifiedElevationRenderOrder,
   getStationGridBounds,
 } from '../../core/topology/analysis';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -139,37 +139,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     return pixelToGrid(worldX, worldY, gridCellPx);
   };
 
-  // Derive TrackChains sorted by elevation ascending
-  const chains = useMemo(() => extractTrackChains(project), [project]);
-
-  // Separate platforms that belong to CrossPlatformPairs vs standalone platforms
-  const pairedPlatformIds = useMemo(() => {
-    const set = new Set<EntityId>();
-    for (const pair of Object.values(project.crossPlatformPairs)) {
-      set.add(pair.platformAId);
-      set.add(pair.platformBId);
-    }
-    return set;
-  }, [project.crossPlatformPairs]);
-
-  // Sort platforms and pairs by zLayer ascending (so upper levels render cleanly over lower translucent ones)
-  const renderPlatforms = useMemo(() => {
-    type Item =
-      | { kind: 'single'; zLayer: number; id: EntityId }
-      | { kind: 'pair'; zLayer: number; id: EntityId };
-
-    const items: Item[] = [];
-    for (const p of Object.values(project.platforms)) {
-      if (pairedPlatformIds.has(p.id)) continue;
-      items.push({ kind: 'single', zLayer: p.zLayer, id: p.id });
-    }
-    for (const pair of Object.values(project.crossPlatformPairs)) {
-      const pA = project.platforms[pair.platformAId];
-      items.push({ kind: 'pair', zLayer: pA?.zLayer ?? -2, id: pair.id });
-    }
-    items.sort((a, b) => a.zLayer - b.zLayer || a.id - b.id);
-    return items;
-  }, [project.platforms, project.crossPlatformPairs, pairedPlatformIds]);
+  // Unified depth-sorted render list across tracks (elevation) and platforms (zLayer)
+  const unifiedRenderItems = useMemo(
+    () => buildUnifiedElevationRenderOrder(project),
+    [project],
+  );
 
   const selectedEdgeIdSet = useMemo(() => {
     const s = new Set<EntityId>();
@@ -565,103 +539,105 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
               })}
             </g>
 
-            {/* Layer 2: TrackChains sorted by elevation ascending (with Grade-Separation Halo!) */}
-            <g data-layer="tracks">
-              {chains.map((chain) => {
-                const pts: Point2D[] = [];
-                for (const nid of chain.nodeIds) {
-                  const n = project.trackNodes[nid];
-                  if (n) pts.push({ x: n.x * gridCellPx, y: n.y * gridCellPx });
-                }
-                if (pts.length < 2) return null;
-                const d = buildRoundedPolylinePath(pts, cornerRadiusPx);
-                const isChainSelected = chain.edgeIds.some((eid) =>
-                  selectedEdgeIdSet.has(eid),
-                );
-                const dash = dashForStyle(chain.style);
+            {/* Layer 2 & 3 Unified: Tracks (elevation) and Platforms (zLayer) depth-sorted together */}
+            <g data-layer="elevation-stack">
+              {unifiedRenderItems.map((item) => {
+                if (item.kind === 'track_chain') {
+                  const chain = item.chain;
+                  const pts: Point2D[] = [];
+                  for (const nid of chain.nodeIds) {
+                    const n = project.trackNodes[nid];
+                    if (n) pts.push({ x: n.x * gridCellPx, y: n.y * gridCellPx });
+                  }
+                  if (pts.length < 2) return null;
+                  const d = buildRoundedPolylinePath(pts, cornerRadiusPx);
+                  const isChainSelected = chain.edgeIds.some((eid) =>
+                    selectedEdgeIdSet.has(eid),
+                  );
+                  const dash = dashForStyle(chain.style);
 
-                return (
-                  <g key={chain.id}>
-                    {/* Grade-separation white Halo masking lower-elevation tracks cleanly */}
-                    {chain.crossingMode !== 'at_grade' && (
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#ffffff"
-                        strokeWidth={8.5}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        style={{ pointerEvents: 'none' }}
-                      />
-                    )}
-                    {/* Selection glow */}
-                    {isChainSelected && (
-                      <path
-                        data-editor-only="true"
-                        d={d}
-                        fill="none"
-                        stroke="#3b82f6"
-                        strokeOpacity={0.35}
-                        strokeWidth={9}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        style={{ pointerEvents: 'none' }}
-                      />
-                    )}
-                    {/* Main colored rail stroke */}
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={chain.color}
-                      strokeWidth={3.2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeDasharray={dash}
-                      style={{ pointerEvents: 'none' }}
-                    />
-                    {/* Per-edge hit targets so single-click selects edge & double-click selects full TrackChain */}
-                    {chain.edgeIds.map((eid) => {
-                      const e = project.trackEdges[eid];
-                      if (!e) return null;
-                      const sn = project.trackNodes[e.sourceNodeId];
-                      const tn = project.trackNodes[e.targetNodeId];
-                      if (!sn || !tn) return null;
-                      return (
-                        <line
-                          key={eid}
-                          data-editor-only="true"
-                          x1={sn.x * gridCellPx}
-                          y1={sn.y * gridCellPx}
-                          x2={tn.x * gridCellPx}
-                          y2={tn.y * gridCellPx}
-                          stroke="transparent"
-                          strokeWidth={11}
-                          style={{
-                            cursor: tool === 'select' ? 'pointer' : 'inherit',
-                          }}
-                          onPointerDown={(ev) => {
-                            if (tool !== 'select' || ev.button !== 0 || spaceDownRef.current)
-                              return;
-                            ev.stopPropagation();
-                            setSelection({ kind: 'edge', id: eid });
-                          }}
-                          onDoubleClick={(ev) => {
-                            if (tool !== 'select') return;
-                            ev.stopPropagation();
-                            selectTrackChain(eid);
-                          }}
+                  return (
+                    <g key={chain.id}>
+                      {/* Grade-separation white Halo masking lower-elevation tracks & lower platforms cleanly */}
+                      {chain.crossingMode !== 'at_grade' && (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth={8.5}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={{ pointerEvents: 'none' }}
                         />
-                      );
-                    })}
-                  </g>
-                );
-              })}
-            </g>
+                      )}
+                      {/* Selection glow */}
+                      {isChainSelected && (
+                        <path
+                          data-editor-only="true"
+                          d={d}
+                          fill="none"
+                          stroke="#3b82f6"
+                          strokeOpacity={0.35}
+                          strokeWidth={9}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={{ pointerEvents: 'none' }}
+                        />
+                      )}
+                      {/* Main colored rail stroke */}
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={chain.color}
+                        strokeWidth={3.2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeDasharray={dash}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      {/* Per-edge hit targets so single-click selects edge & double-click selects full TrackChain */}
+                      {chain.edgeIds.map((eid) => {
+                        const e = project.trackEdges[eid];
+                        if (!e) return null;
+                        const sn = project.trackNodes[e.sourceNodeId];
+                        const tn = project.trackNodes[e.targetNodeId];
+                        if (!sn || !tn) return null;
+                        return (
+                          <line
+                            key={eid}
+                            data-editor-only="true"
+                            x1={sn.x * gridCellPx}
+                            y1={sn.y * gridCellPx}
+                            x2={tn.x * gridCellPx}
+                            y2={tn.y * gridCellPx}
+                            stroke="transparent"
+                            strokeWidth={11}
+                            style={{
+                              cursor: tool === 'select' ? 'pointer' : 'inherit',
+                            }}
+                            onPointerDown={(ev) => {
+                              if (
+                                tool !== 'select' ||
+                                ev.button !== 0 ||
+                                spaceDownRef.current
+                              )
+                                return;
+                              ev.stopPropagation();
+                              setSelection({ kind: 'edge', id: eid });
+                            }}
+                            onDoubleClick={(ev) => {
+                              if (tool !== 'select') return;
+                              ev.stopPropagation();
+                              selectTrackChain(eid);
+                            }}
+                          />
+                        );
+                      })}
+                    </g>
+                  );
+                }
 
-            {/* Layer 3: Platforms & CrossPlatformPairs sorted by zLayer ascending */}
-            <g data-layer="platforms">
-              {renderPlatforms.map((item) => {
-                if (item.kind === 'single') {
+                if (item.kind === 'platform') {
                   const p = project.platforms[item.id];
                   if (!p) return null;
                   const isSel =

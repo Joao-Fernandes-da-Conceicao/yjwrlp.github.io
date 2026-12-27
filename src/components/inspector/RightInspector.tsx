@@ -518,7 +518,7 @@ export const RightInspector: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <label className="block">
-                    <span className="text-slate-500">层高 zLayer</span>
+                    <span className="text-slate-500">层高 zLayer（同立交层级）</span>
                     <input
                       type="number"
                       value={p.zLayer}

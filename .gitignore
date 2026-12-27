@@ -11,6 +11,7 @@ dist-ssr/
 # Vite & Vitest caches
 .vite/
 coverage/
+*.tsbuildinfo
 
 # Editor & OS files
 .vscode/*

@@ -1,0 +1,939 @@
+import { create } from 'zustand';
+import { produce } from 'immer';
+import {
+  allocId,
+  BoardingMode,
+  createEmptyProject,
+  CrossPlatformAlignment,
+  EntityId,
+  LineEntity,
+  LineNodeEntity,
+  OrientationDeg,
+  PlatformEntity,
+  RailLineProject,
+  SoftRefId,
+  TrackEdge,
+  TrackEdgeKind,
+  TrackNode,
+  TrackStyle,
+  UNBOUND_ID,
+} from '../core/schema/types';
+import {
+  GridVec,
+  oppositeOrientation,
+  RoutingBias,
+  snapInt,
+  syncAllPlatformPorts,
+} from '../core/geometry/grid';
+import {
+  AutoBindReport,
+  autoBindLinesByColorAndConnectivity,
+  findChainContainingEdge,
+  syncTrackNodeKinds,
+} from '../core/topology/analysis';
+import {
+  connectDoubleTrackParallel,
+  connectGridPointsOctilinear,
+  deleteLine,
+  deletePlatform,
+  deleteTrackEdge,
+  ensureTrackNodeAtGrid,
+  findSplittableEdgeAtGrid,
+  findTrackNodeAtGrid,
+  groupPlatformsIntoStation,
+  insertCrossoverAtGrid,
+  insertSidingAtGrid,
+  mergeVirtualNode,
+  movePlatformsByGridDelta,
+  placeStationTemplate,
+  rotatePlatform,
+  splitTrackEdgeAtGrid,
+  StationTemplateKind,
+  upgradeIslandToSpanish,
+} from '../core/macros/templates';
+import { createDemoProject } from '../presets/demoProject';
+
+export type EditorTool =
+  | 'select'
+  | 'place_station'
+  | 'draw_track'
+  | 'facility'
+  | 'pan';
+
+export type FacilityPreset =
+  | 'virtual_node'
+  | 'single_backslash'
+  | 'single_slash'
+  | 'scissors'
+  | 'siding'
+  | 'portal'
+  | 'buffer';
+
+export type SelectionTarget =
+  | { kind: 'platform'; id: EntityId }
+  | { kind: 'pair'; id: EntityId }
+  | { kind: 'edge'; id: EntityId; chainEdgeIds?: EntityId[] }
+  | { kind: 'node'; id: EntityId }
+  | { kind: 'station'; id: EntityId }
+  | { kind: 'multi_platforms'; ids: EntityId[] };
+
+export interface ViewportState {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+const MAX_HISTORY = 60;
+
+interface EditorStore {
+  project: RailLineProject;
+  past: RailLineProject[];
+  future: RailLineProject[];
+
+  tool: EditorTool;
+  stationPreset: StationTemplateKind;
+  placeOrientation: OrientationDeg;
+  placeCreateStation: boolean;
+
+  trackDrawMode: 'single' | 'double';
+  routingBias: RoutingBias;
+  trackStyleBrush: TrackStyle;
+  trackEdgeKindBrush: TrackEdgeKind;
+  trackElevationBrush: number;
+
+  facilityPreset: FacilityPreset;
+
+  activeLineId: SoftRefId;
+  activeColor: string;
+  activeCarCount: number;
+
+  activeLineBId: SoftRefId;
+  activeColorB: string;
+  activeCarCountB: number;
+  crossAlignmentBrush: CrossPlatformAlignment;
+  crossSeparatedBrush: boolean;
+
+  selection: SelectionTarget | null;
+  viewport: ViewportState;
+  showGrid: boolean;
+  showVirtualNodes: boolean;
+  showLegend: boolean;
+  cursorGrid: GridVec | null;
+
+  lastBindReport: AutoBindReport | null;
+  toastMessage: string | null;
+
+  // UI state setters
+  setTool: (tool: EditorTool) => void;
+  setStationPreset: (preset: StationTemplateKind) => void;
+  setPlaceOrientation: (angle: OrientationDeg) => void;
+  setPlaceCreateStation: (v: boolean) => void;
+  setTrackDrawMode: (mode: 'single' | 'double') => void;
+  cycleRoutingBias: () => void;
+  setTrackStyleBrush: (style: TrackStyle) => void;
+  setTrackEdgeKindBrush: (kind: TrackEdgeKind) => void;
+  setTrackElevationBrush: (elev: number) => void;
+  setFacilityPreset: (preset: FacilityPreset) => void;
+  setActiveLine: (lineId: SoftRefId) => void;
+  setActiveColor: (color: string) => void;
+  setActiveCarCount: (cars: number) => void;
+  setActiveLineB: (lineId: SoftRefId) => void;
+  setActiveColorB: (color: string) => void;
+  setActiveCarCountB: (cars: number) => void;
+  setCrossAlignmentBrush: (a: CrossPlatformAlignment) => void;
+  setCrossSeparatedBrush: (v: boolean) => void;
+  setSelection: (sel: SelectionTarget | null) => void;
+  selectTrackChain: (edgeId: EntityId) => void;
+  setViewport: (vp: Partial<ViewportState>) => void;
+  resetViewport: () => void;
+  toggleGrid: () => void;
+  toggleVirtualNodes: () => void;
+  toggleLegend: () => void;
+  setCursorGrid: (g: GridVec | null) => void;
+  showToast: (msg: string | null) => void;
+  clearBindReport: () => void;
+
+  // History
+  undo: () => void;
+  redo: () => void;
+  pushHistorySnapshot: () => void;
+
+  // Project lifecycle
+  loadProject: (project: RailLineProject) => void;
+  resetToDemo: () => void;
+  resetToBlank: () => void;
+  updateProjectTitle: (title: string) => void;
+
+  // High-level editing commands
+  placeStationAt: (gx: number, gy: number) => void;
+  drawTrackBetween: (start: GridVec, end: GridVec) => void;
+  applyFacilityAt: (gx: number, gy: number) => void;
+  moveSelectedPlatformsLive: (platformIds: EntityId[], dx: number, dy: number) => void;
+  moveTrackNodeLive: (nodeId: EntityId, gx: number, gy: number) => void;
+  deleteSelection: () => void;
+
+  // Entity mutations
+  createLine: (name: string, color: string, carCount: number, trainTypeLabel?: string) => EntityId;
+  updateLine: (lineId: EntityId, patch: Partial<Omit<LineEntity, 'id'>>) => void;
+  removeLine: (lineId: EntityId) => void;
+
+  updatePlatform: (
+    platformId: EntityId,
+    patch: Partial<
+      Pick<
+        PlatformEntity,
+        | 'x'
+        | 'y'
+        | 'color'
+        | 'carCount'
+        | 'overrideCarCount'
+        | 'isSeparated'
+        | 'opacityMode'
+        | 'customOpacity'
+        | 'zLayer'
+        | 'layerLabel'
+        | 'lineNodeId'
+      >
+    >,
+  ) => void;
+  rotatePlatformTo: (platformId: EntityId, angle: OrientationDeg) => void;
+  updatePlatformSlot: (
+    platformId: EntityId,
+    slot: 'slotA' | 'slotB',
+    patch: {
+      platformNo?: string;
+      direction?: 'forward' | 'backward' | 'both';
+      boardingMode?: BoardingMode;
+    },
+  ) => void;
+  upgradePlatformToSpanish: (platformId: EntityId) => void;
+
+  updateCrossPlatformPair: (
+    pairId: EntityId,
+    patch: {
+      alignment?: CrossPlatformAlignment;
+      isSeparated?: boolean;
+      seamStyle?: 'line' | 'none' | 'dashed';
+    },
+  ) => void;
+  unbindCrossPlatformPair: (pairId: EntityId) => void;
+
+  updateTrackEdges: (
+    edgeIds: EntityId[],
+    patch: Partial<
+      Pick<TrackEdge, 'lineId' | 'color' | 'edgeKind' | 'style' | 'elevation' | 'crossingMode'>
+    >,
+  ) => void;
+  updateTrackNode: (
+    nodeId: EntityId,
+    patch: Partial<Pick<TrackNode, 'x' | 'y' | 'kind' | 'portal'>>,
+  ) => void;
+  flipPortalNode: (nodeId: EntityId) => void;
+  mergeSelectedVirtualNode: (nodeId: EntityId) => void;
+
+  updateLineNode: (
+    lineNodeId: EntityId,
+    patch: Partial<Pick<LineNodeEntity, 'lineId' | 'stationId'>>,
+  ) => void;
+  createLineNodeForPlatform: (platformId: EntityId, lineId?: SoftRefId, stationId?: SoftRefId) => void;
+
+  updateStation: (
+    stationId: EntityId,
+    patch: {
+      name?: string;
+      subName?: string;
+      labelOffset?: { x: number; y: number };
+      hubFrame?: { enabled: boolean; title?: string; paddingGrids: number };
+    },
+  ) => void;
+  addStationNote: (stationId: EntityId, text: string) => void;
+  removeStationNote: (stationId: EntityId, noteId: EntityId) => void;
+  groupSelectionIntoStation: (name?: string) => void;
+
+  runAutoBindLines: () => AutoBindReport;
+}
+
+const BIAS_ORDER: RoutingBias[] = [
+  'near_source',
+  'throat_source',
+  'near_target',
+  'direct',
+];
+
+function mutateWithHistory(
+  set: (fn: (state: EditorStore) => Partial<EditorStore>) => void,
+  recipe: (draft: RailLineProject) => void,
+) {
+  set((state) => {
+    const nextProject = produce(state.project, recipe);
+    const nextPast = [...state.past.slice(-(MAX_HISTORY - 1)), state.project];
+    return {
+      project: nextProject,
+      past: nextPast,
+      future: [],
+    };
+  });
+}
+
+export const useEditorStore = create<EditorStore>((set, get) => {
+  const demo = createDemoProject();
+  const firstLineId = Number(Object.keys(demo.lines)[0] ?? UNBOUND_ID);
+  const secondLineId = Number(Object.keys(demo.lines)[3] ?? Object.keys(demo.lines)[1] ?? UNBOUND_ID);
+
+  return {
+    project: demo,
+    past: [],
+    future: [],
+
+    tool: 'select',
+    stationPreset: 'island',
+    placeOrientation: 0,
+    placeCreateStation: true,
+
+    trackDrawMode: 'single',
+    routingBias: 'near_source',
+    trackStyleBrush: 'solid',
+    trackEdgeKindBrush: 'mainline',
+    trackElevationBrush: -2,
+
+    facilityPreset: 'single_backslash',
+
+    activeLineId: firstLineId,
+    activeColor: demo.lines[firstLineId]?.color ?? '#1d6fd6',
+    activeCarCount: demo.lines[firstLineId]?.carCount ?? 6,
+
+    activeLineBId: secondLineId,
+    activeColorB: demo.lines[secondLineId]?.color ?? '#ea580c',
+    activeCarCountB: demo.lines[secondLineId]?.carCount ?? 7,
+    crossAlignmentBrush: 'center',
+    crossSeparatedBrush: false,
+
+    selection: null,
+    viewport: { panX: 40, panY: 36, zoom: 0.92 },
+    showGrid: true,
+    showVirtualNodes: true,
+    showLegend: true,
+    cursorGrid: null,
+
+    lastBindReport: null,
+    toastMessage: null,
+
+    setTool: (tool) => set({ tool }),
+    setStationPreset: (stationPreset) => set({ stationPreset, tool: 'place_station' }),
+    setPlaceOrientation: (placeOrientation) => set({ placeOrientation }),
+    setPlaceCreateStation: (placeCreateStation) => set({ placeCreateStation }),
+    setTrackDrawMode: (trackDrawMode) => set({ trackDrawMode }),
+    cycleRoutingBias: () =>
+      set((s) => {
+        const idx = BIAS_ORDER.indexOf(s.routingBias);
+        const next = BIAS_ORDER[(idx + 1) % BIAS_ORDER.length];
+        return { routingBias: next, toastMessage: `路由拐向已切换：${next}` };
+      }),
+    setTrackStyleBrush: (trackStyleBrush) => set({ trackStyleBrush }),
+    setTrackEdgeKindBrush: (trackEdgeKindBrush) => set({ trackEdgeKindBrush }),
+    setTrackElevationBrush: (trackElevationBrush) => set({ trackElevationBrush }),
+    setFacilityPreset: (facilityPreset) => set({ facilityPreset, tool: 'facility' }),
+    setActiveLine: (lineId) =>
+      set((s) => {
+        const line = lineId !== UNBOUND_ID ? s.project.lines[lineId] : null;
+        return {
+          activeLineId: lineId,
+          activeColor: line ? line.color : s.activeColor,
+          activeCarCount: line ? line.carCount : s.activeCarCount,
+        };
+      }),
+    setActiveColor: (activeColor) => set({ activeColor }),
+    setActiveCarCount: (activeCarCount) =>
+      set({ activeCarCount: Math.max(1, Math.min(24, Math.round(activeCarCount))) }),
+    setActiveLineB: (lineId) =>
+      set((s) => {
+        const line = lineId !== UNBOUND_ID ? s.project.lines[lineId] : null;
+        return {
+          activeLineBId: lineId,
+          activeColorB: line ? line.color : s.activeColorB,
+          activeCarCountB: line ? line.carCount : s.activeCarCountB,
+        };
+      }),
+    setActiveColorB: (activeColorB) => set({ activeColorB }),
+    setActiveCarCountB: (activeCarCountB) =>
+      set({ activeCarCountB: Math.max(1, Math.min(24, Math.round(activeCarCountB))) }),
+    setCrossAlignmentBrush: (crossAlignmentBrush) => set({ crossAlignmentBrush }),
+    setCrossSeparatedBrush: (crossSeparatedBrush) => set({ crossSeparatedBrush }),
+    setSelection: (selection) => set({ selection }),
+    selectTrackChain: (edgeId) => {
+      const chain = findChainContainingEdge(get().project, edgeId);
+      set({
+        selection: {
+          kind: 'edge',
+          id: edgeId,
+          chainEdgeIds: chain ? chain.edgeIds : [edgeId],
+        },
+      });
+    },
+    setViewport: (vp) =>
+      set((s) => ({ viewport: { ...s.viewport, ...vp } })),
+    resetViewport: () => set({ viewport: { panX: 40, panY: 36, zoom: 0.92 } }),
+    toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
+    toggleVirtualNodes: () => set((s) => ({ showVirtualNodes: !s.showVirtualNodes })),
+    toggleLegend: () => set((s) => ({ showLegend: !s.showLegend })),
+    setCursorGrid: (cursorGrid) => set({ cursorGrid }),
+    showToast: (toastMessage) => set({ toastMessage }),
+    clearBindReport: () => set({ lastBindReport: null }),
+
+    undo: () =>
+      set((s) => {
+        if (s.past.length === 0) return s;
+        const previous = s.past[s.past.length - 1];
+        return {
+          project: previous,
+          past: s.past.slice(0, -1),
+          future: [s.project, ...s.future].slice(0, MAX_HISTORY),
+          selection: null,
+          toastMessage: '已撤销',
+        };
+      }),
+
+    redo: () =>
+      set((s) => {
+        if (s.future.length === 0) return s;
+        const next = s.future[0];
+        return {
+          project: next,
+          past: [...s.past, s.project].slice(-MAX_HISTORY),
+          future: s.future.slice(1),
+          selection: null,
+          toastMessage: '已重做',
+        };
+      }),
+
+    pushHistorySnapshot: () =>
+      set((s) => ({
+        past: [...s.past.slice(-(MAX_HISTORY - 1)), s.project],
+        future: [],
+      })),
+
+    loadProject: (project) =>
+      set({
+        project,
+        past: [],
+        future: [],
+        selection: null,
+        lastBindReport: null,
+        toastMessage: `已加载工程：${project.title}`,
+      }),
+
+    resetToDemo: () => {
+      const fresh = createDemoProject();
+      const firstId = Number(Object.keys(fresh.lines)[0] ?? UNBOUND_ID);
+      set({
+        project: fresh,
+        past: [],
+        future: [],
+        selection: null,
+        activeLineId: firstId,
+        activeColor: fresh.lines[firstId]?.color ?? '#1d6fd6',
+        viewport: { panX: 40, panY: 36, zoom: 0.92 },
+        toastMessage: '已重置为大湾区示范图',
+      });
+    },
+
+    resetToBlank: () => {
+      const blank = createEmptyProject('新建配线图');
+      set({
+        project: blank,
+        past: [],
+        future: [],
+        selection: null,
+        activeLineId: UNBOUND_ID,
+        activeColor: '#1d6fd6',
+        activeCarCount: 6,
+        viewport: { panX: 180, panY: 160, zoom: 1 },
+        toastMessage: '已创建空白画布（当前为游离画笔 lineId = 0）',
+      });
+    },
+
+    updateProjectTitle: (title) =>
+      mutateWithHistory(set, (draft) => {
+        draft.title = title;
+      }),
+
+    placeStationAt: (gx, gy) => {
+      const s = get();
+      let placedSel: SelectionTarget | null = null;
+      mutateWithHistory(set, (draft) => {
+        const res = placeStationTemplate(draft, {
+          preset: s.stationPreset,
+          x: gx,
+          y: gy,
+          angle: s.placeOrientation,
+          lineId: s.activeLineId,
+          color: s.activeColor,
+          carCount: s.activeCarCount,
+          createStation: s.placeCreateStation,
+          zLayer: s.trackElevationBrush,
+          lineBId: s.activeLineBId,
+          colorB: s.activeColorB,
+          carCountB: s.activeCarCountB,
+          alignment: s.crossAlignmentBrush,
+          isSeparated: s.crossSeparatedBrush,
+        });
+        if (res.crossPlatformPairId) {
+          placedSel = { kind: 'pair', id: res.crossPlatformPairId };
+        } else if (res.platformIds.length > 0) {
+          placedSel = { kind: 'platform', id: res.platformIds[0] };
+        }
+      });
+      set({ selection: placedSel });
+    },
+
+    drawTrackBetween: (start, end) => {
+      const s = get();
+      if (snapInt(start.x) === snapInt(end.x) && snapInt(start.y) === snapInt(end.y)) {
+        return;
+      }
+      let lastEdgeId: EntityId | null = null;
+      mutateWithHistory(set, (draft) => {
+        const opts = {
+          lineId: s.activeLineId,
+          color: s.activeColor,
+          style: s.trackStyleBrush,
+          elevation: s.trackElevationBrush,
+          edgeKind: s.trackEdgeKindBrush,
+          bias: s.routingBias,
+        };
+        const ids =
+          s.trackDrawMode === 'double'
+            ? connectDoubleTrackParallel(draft, start, end, opts)
+            : connectGridPointsOctilinear(draft, start, end, opts);
+        if (ids.length > 0) lastEdgeId = ids[ids.length - 1];
+      });
+      if (lastEdgeId !== null) {
+        set({ selection: { kind: 'edge', id: lastEdgeId } });
+      }
+    },
+
+    applyFacilityAt: (gx, gy) => {
+      const s = get();
+      const ix = snapInt(gx);
+      const iy = snapInt(gy);
+
+      if (s.facilityPreset === 'virtual_node') {
+        let createdNodeId: EntityId | null = null;
+        mutateWithHistory(set, (draft) => {
+          const edge = findSplittableEdgeAtGrid(draft, ix, iy);
+          if (edge) {
+            const node = splitTrackEdgeAtGrid(draft, edge.id, ix, iy, 'virtual');
+            if (node) createdNodeId = node.id;
+          } else {
+            const node = ensureTrackNodeAtGrid(draft, ix, iy);
+            node.kind = 'virtual';
+            createdNodeId = node.id;
+          }
+        });
+        if (createdNodeId !== null) {
+          set({
+            selection: { kind: 'node', id: createdNodeId },
+            toastMessage: `已在 (${ix}, ${iy}) 插入虚拟节点`,
+          });
+        }
+        return;
+      }
+
+      if (s.facilityPreset === 'portal') {
+        let portalNodeId: EntityId | null = null;
+        mutateWithHistory(set, (draft) => {
+          const existing = findTrackNodeAtGrid(draft, ix, iy);
+          if (existing && existing.kind !== 'port') {
+            existing.kind = 'portal';
+            existing.portal = existing.portal ?? {
+              aboveGroundAngle: 0,
+              span: 'single',
+            };
+            portalNodeId = existing.id;
+            return;
+          }
+          const edge = findSplittableEdgeAtGrid(draft, ix, iy);
+          if (edge) {
+            const node = splitTrackEdgeAtGrid(draft, edge.id, ix, iy, 'portal');
+            if (node) portalNodeId = node.id;
+          }
+        });
+        if (portalNodeId !== null) {
+          set({
+            selection: { kind: 'node', id: portalNodeId },
+            toastMessage: '已放置地上/地下分界括号（括号内=地上段，按 F 可翻转方向）',
+          });
+        } else {
+          set({ toastMessage: '请点击在轨道整数格点上以放置地上/地下分界括号' });
+        }
+        return;
+      }
+
+      if (s.facilityPreset === 'buffer') {
+        let bufId: EntityId | null = null;
+        mutateWithHistory(set, (draft) => {
+          const node = ensureTrackNodeAtGrid(draft, ix, iy);
+          if (node.kind !== 'port') {
+            node.kind = 'buffer';
+            bufId = node.id;
+          }
+        });
+        if (bufId !== null) {
+          set({ selection: { kind: 'node', id: bufId }, toastMessage: '已放置车挡' });
+        }
+        return;
+      }
+
+      if (
+        s.facilityPreset === 'single_backslash' ||
+        s.facilityPreset === 'single_slash' ||
+        s.facilityPreset === 'scissors'
+      ) {
+        const mode = s.facilityPreset;
+        mutateWithHistory(set, (draft) => {
+          insertCrossoverAtGrid(draft, ix, iy, mode, s.activeColor, s.activeLineId);
+        });
+        set({
+          toastMessage:
+            mode === 'scissors' ? '已插入交叉渡线' : '已插入单渡线',
+        });
+        return;
+      }
+
+      if (s.facilityPreset === 'siding') {
+        mutateWithHistory(set, (draft) => {
+          insertSidingAtGrid(draft, ix, iy, 1, 4, s.activeColor, s.activeLineId);
+        });
+        set({ toastMessage: '已插入存车/折返线及车挡' });
+      }
+    },
+
+    moveSelectedPlatformsLive: (platformIds, dx, dy) => {
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          movePlatformsByGridDelta(draft, platformIds, dx, dy);
+        }),
+      }));
+    },
+
+    moveTrackNodeLive: (nodeId, gx, gy) => {
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          const node = draft.trackNodes[nodeId];
+          if (!node || node.kind === 'port') return;
+          node.x = snapInt(gx);
+          node.y = snapInt(gy);
+        }),
+      }));
+    },
+
+    deleteSelection: () => {
+      const sel = get().selection;
+      if (!sel) return;
+      mutateWithHistory(set, (draft) => {
+        if (sel.kind === 'platform') {
+          deletePlatform(draft, sel.id);
+        } else if (sel.kind === 'multi_platforms') {
+          for (const pid of sel.ids) deletePlatform(draft, pid);
+        } else if (sel.kind === 'pair') {
+          const pair = draft.crossPlatformPairs[sel.id];
+          if (pair) {
+            deletePlatform(draft, pair.platformAId);
+            deletePlatform(draft, pair.platformBId);
+          }
+        } else if (sel.kind === 'edge') {
+          const ids = sel.chainEdgeIds ?? [sel.id];
+          for (const eid of ids) deleteTrackEdge(draft, eid);
+        } else if (sel.kind === 'node') {
+          if (!mergeVirtualNode(draft, sel.id)) {
+            const incident = Object.values(draft.trackEdges).filter(
+              (e) => e.sourceNodeId === sel.id || e.targetNodeId === sel.id,
+            );
+            for (const e of incident) deleteTrackEdge(draft, e.id);
+            delete draft.trackNodes[sel.id];
+          }
+        } else if (sel.kind === 'station') {
+          // Soft-unbind all LineNodes from this station, then remove Station wrapper
+          for (const ln of Object.values(draft.lineNodes)) {
+            if (ln.stationId === sel.id) ln.stationId = UNBOUND_ID;
+          }
+          delete draft.stations[sel.id];
+        }
+      });
+      set({ selection: null });
+    },
+
+    createLine: (name, color, carCount, trainTypeLabel) => {
+      let newId: EntityId = 0;
+      mutateWithHistory(set, (draft) => {
+        newId = allocId(draft);
+        draft.lines[newId] = {
+          id: newId,
+          name: name.trim() || `线路 ${newId}`,
+          color,
+          carCount: Math.max(1, Math.min(24, Math.round(carCount))),
+          defaultStyle: 'solid',
+          meta: { trainTypeLabel, category: 'metro' },
+        };
+      });
+      set({ activeLineId: newId, activeColor: color, activeCarCount: carCount });
+      return newId;
+    },
+
+    updateLine: (lineId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const line = draft.lines[lineId];
+        if (!line) return;
+        Object.assign(line, patch);
+        if (patch.carCount !== undefined) {
+          line.carCount = Math.max(1, Math.min(24, Math.round(patch.carCount)));
+        }
+        syncAllPlatformPorts(draft);
+      });
+      // Sync active brush if editing active line
+      const s = get();
+      if (s.activeLineId === lineId) {
+        const updated = s.project.lines[lineId];
+        if (updated) {
+          set({ activeColor: updated.color, activeCarCount: updated.carCount });
+        }
+      }
+    },
+
+    removeLine: (lineId) => {
+      mutateWithHistory(set, (draft) => {
+        deleteLine(draft, lineId);
+        syncAllPlatformPorts(draft);
+      });
+      if (get().activeLineId === lineId) {
+        set({ activeLineId: UNBOUND_ID });
+      }
+    },
+
+    updatePlatform: (platformId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const p = draft.platforms[platformId];
+        if (!p) return;
+        if (patch.x !== undefined) p.x = snapInt(patch.x);
+        if (patch.y !== undefined) p.y = snapInt(patch.y);
+        if (patch.color !== undefined) p.color = patch.color;
+        if (patch.carCount !== undefined) {
+          p.carCount = Math.max(1, Math.min(24, Math.round(patch.carCount)));
+        }
+        if ('overrideCarCount' in patch) {
+          p.overrideCarCount =
+            patch.overrideCarCount && patch.overrideCarCount >= 1
+              ? Math.round(patch.overrideCarCount)
+              : undefined;
+        }
+        if (patch.isSeparated !== undefined) p.isSeparated = patch.isSeparated;
+        if (patch.opacityMode !== undefined) p.opacityMode = patch.opacityMode;
+        if (patch.customOpacity !== undefined) p.customOpacity = patch.customOpacity;
+        if (patch.zLayer !== undefined) p.zLayer = Math.round(patch.zLayer);
+        if (patch.layerLabel !== undefined) p.layerLabel = patch.layerLabel;
+        if (patch.lineNodeId !== undefined) p.lineNodeId = Math.max(0, Math.round(patch.lineNodeId));
+        syncAllPlatformPorts(draft);
+      });
+    },
+
+    rotatePlatformTo: (platformId, angle) => {
+      mutateWithHistory(set, (draft) => {
+        rotatePlatform(draft, platformId, angle);
+      });
+    },
+
+    updatePlatformSlot: (platformId, slot, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const p = draft.platforms[platformId];
+        if (!p) return;
+        Object.assign(p[slot], patch);
+      });
+    },
+
+    upgradePlatformToSpanish: (platformId) => {
+      let addedCount = 0;
+      mutateWithHistory(set, (draft) => {
+        const ids = upgradeIslandToSpanish(draft, platformId);
+        addedCount = ids.length;
+      });
+      set({
+        toastMessage:
+          addedCount > 0
+            ? `已添加 ${addedCount} 个外侧下客侧式站台（升级为西班牙式）`
+            : '该站台两侧股道已贴满外侧站台或非岛式站台',
+      });
+    },
+
+    updateCrossPlatformPair: (pairId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const pair = draft.crossPlatformPairs[pairId];
+        if (!pair) return;
+        Object.assign(pair, patch);
+        syncAllPlatformPorts(draft);
+      });
+    },
+
+    unbindCrossPlatformPair: (pairId) => {
+      mutateWithHistory(set, (draft) => {
+        const pair = draft.crossPlatformPairs[pairId];
+        if (!pair) return;
+        const pA = draft.platforms[pair.platformAId];
+        const pB = draft.platforms[pair.platformBId];
+        if (pA) {
+          if (pA.slotA.bondedToPlatformId === pair.platformBId) pA.slotA.bondedToPlatformId = UNBOUND_ID;
+          if (pA.slotB.bondedToPlatformId === pair.platformBId) pA.slotB.bondedToPlatformId = UNBOUND_ID;
+        }
+        if (pB) {
+          if (pB.slotA.bondedToPlatformId === pair.platformAId) pB.slotA.bondedToPlatformId = UNBOUND_ID;
+          if (pB.slotB.bondedToPlatformId === pair.platformAId) pB.slotB.bondedToPlatformId = UNBOUND_ID;
+        }
+        delete draft.crossPlatformPairs[pairId];
+        syncAllPlatformPorts(draft);
+      });
+      set({ selection: null, toastMessage: '已拆分为两个独立侧式站台' });
+    },
+
+    updateTrackEdges: (edgeIds, patch) => {
+      mutateWithHistory(set, (draft) => {
+        for (const eid of edgeIds) {
+          const e = draft.trackEdges[eid];
+          if (!e) continue;
+          Object.assign(e, patch);
+          if (patch.lineId !== undefined && patch.lineId !== UNBOUND_ID) {
+            const line = draft.lines[patch.lineId];
+            if (line) e.color = line.color;
+          }
+        }
+      });
+    },
+
+    updateTrackNode: (nodeId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const n = draft.trackNodes[nodeId];
+        if (!n) return;
+        if (patch.x !== undefined && n.kind !== 'port') n.x = snapInt(patch.x);
+        if (patch.y !== undefined && n.kind !== 'port') n.y = snapInt(patch.y);
+        if (patch.kind !== undefined && n.kind !== 'port') {
+          n.kind = patch.kind;
+          if (patch.kind === 'portal' && !n.portal) {
+            n.portal = { aboveGroundAngle: 0, span: 'single' };
+          }
+        }
+        if (patch.portal !== undefined) n.portal = patch.portal;
+        syncTrackNodeKinds(draft);
+      });
+    },
+
+    flipPortalNode: (nodeId) => {
+      mutateWithHistory(set, (draft) => {
+        const n = draft.trackNodes[nodeId];
+        if (!n || n.kind !== 'portal' || !n.portal) return;
+        n.portal.aboveGroundAngle = oppositeOrientation(n.portal.aboveGroundAngle);
+      });
+    },
+
+    mergeSelectedVirtualNode: (nodeId) => {
+      let ok = false;
+      mutateWithHistory(set, (draft) => {
+        ok = mergeVirtualNode(draft, nodeId);
+      });
+      if (ok) set({ selection: null, toastMessage: '已合并虚拟节点并简化轨道' });
+    },
+
+    updateLineNode: (lineNodeId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const ln = draft.lineNodes[lineNodeId];
+        if (!ln) return;
+        if (patch.lineId !== undefined) ln.lineId = Math.max(0, Math.round(patch.lineId));
+        if (patch.stationId !== undefined) ln.stationId = Math.max(0, Math.round(patch.stationId));
+        syncAllPlatformPorts(draft);
+      });
+    },
+
+    createLineNodeForPlatform: (platformId, lineId = UNBOUND_ID, stationId = UNBOUND_ID) => {
+      mutateWithHistory(set, (draft) => {
+        const p = draft.platforms[platformId];
+        if (!p) return;
+        const lnId = allocId(draft);
+        draft.lineNodes[lnId] = { id: lnId, lineId, stationId };
+        p.lineNodeId = lnId;
+        syncAllPlatformPorts(draft);
+      });
+    },
+
+    updateStation: (stationId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const st = draft.stations[stationId];
+        if (!st) return;
+        if (patch.name !== undefined) st.name = patch.name;
+        if (patch.subName !== undefined) st.subName = patch.subName;
+        if (patch.labelOffset !== undefined) st.labelOffset = patch.labelOffset;
+        if (patch.hubFrame !== undefined) st.hubFrame = patch.hubFrame;
+      });
+    },
+
+    addStationNote: (stationId, text) => {
+      if (!text.trim()) return;
+      mutateWithHistory(set, (draft) => {
+        const st = draft.stations[stationId];
+        if (!st) return;
+        st.notes.push({
+          id: allocId(draft),
+          text: text.trim(),
+          offset: { x: 0, y: 5 + st.notes.length * 2 },
+        });
+      });
+    },
+
+    removeStationNote: (stationId, noteId) => {
+      mutateWithHistory(set, (draft) => {
+        const st = draft.stations[stationId];
+        if (!st) return;
+        st.notes = st.notes.filter((n) => n.id !== noteId);
+      });
+    },
+
+    groupSelectionIntoStation: (name) => {
+      const sel = get().selection;
+      if (!sel) return;
+      let ids: EntityId[] = [];
+      if (sel.kind === 'platform') ids = [sel.id];
+      else if (sel.kind === 'multi_platforms') ids = sel.ids;
+      else if (sel.kind === 'pair') {
+        const pair = get().project.crossPlatformPairs[sel.id];
+        if (pair) ids = [pair.platformAId, pair.platformBId];
+      }
+      if (ids.length === 0) return;
+
+      let createdStationId: EntityId | null = null;
+      mutateWithHistory(set, (draft) => {
+        createdStationId = groupPlatformsIntoStation(draft, ids, name);
+      });
+      if (createdStationId !== null) {
+        set({
+          selection: { kind: 'station', id: createdStationId },
+          toastMessage: `已组合为地铁站 #${createdStationId}`,
+        });
+      }
+    },
+
+    runAutoBindLines: () => {
+      let report: AutoBindReport = {
+        createdLineIds: [],
+        boundEdgeCount: 0,
+        boundPlatformCount: 0,
+        createdLineNodeCount: 0,
+        conflicts: [],
+      };
+      mutateWithHistory(set, (draft) => {
+        report = autoBindLinesByColorAndConnectivity(draft);
+      });
+      const summary =
+        report.conflicts.length > 0
+          ? `完成绑定（新建 ${report.createdLineIds.length} 条线，绑定 ${report.boundPlatformCount} 站台 / ${report.boundEdgeCount} 股道），发现 ${report.conflicts.length} 处多线冲突未覆盖`
+          : `一键绑定完成：新建 ${report.createdLineIds.length} 条线，绑定 ${report.boundPlatformCount} 个站台与 ${report.boundEdgeCount} 段轨道`;
+      set({ lastBindReport: report, toastMessage: summary });
+      return report;
+    },
+  };
+});

@@ -1,0 +1,981 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeftRight,
+  Building2,
+  GitBranch,
+  Layers,
+  Merge,
+  Plus,
+  Split,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
+import {
+  BoardingMode,
+  CrossPlatformAlignment,
+  OpacityMode,
+  OrientationDeg,
+  TrackEdgeKind,
+  TrackStyle,
+  UNBOUND_ID,
+} from '../../core/schema/types';
+import {
+  findCrossPlatformPairForPlatform,
+  ORIENTATIONS,
+} from '../../core/geometry/grid';
+import { derivePlatformTopology } from '../../core/topology/analysis';
+import { useEditorStore } from '../../store/useEditorStore';
+
+export const RightInspector: React.FC = () => {
+  const [noteText, setNoteText] = useState('');
+
+  const project = useEditorStore((s) => s.project);
+  const selection = useEditorStore((s) => s.selection);
+
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const selectTrackChain = useEditorStore((s) => s.selectTrackChain);
+  const deleteSelection = useEditorStore((s) => s.deleteSelection);
+  const updatePlatform = useEditorStore((s) => s.updatePlatform);
+  const rotatePlatformTo = useEditorStore((s) => s.rotatePlatformTo);
+  const updatePlatformSlot = useEditorStore((s) => s.updatePlatformSlot);
+  const upgradePlatformToSpanish = useEditorStore((s) => s.upgradePlatformToSpanish);
+  const updateCrossPlatformPair = useEditorStore((s) => s.updateCrossPlatformPair);
+  const unbindCrossPlatformPair = useEditorStore((s) => s.unbindCrossPlatformPair);
+  const updateTrackEdges = useEditorStore((s) => s.updateTrackEdges);
+  const updateTrackNode = useEditorStore((s) => s.updateTrackNode);
+  const flipPortalNode = useEditorStore((s) => s.flipPortalNode);
+  const mergeSelectedVirtualNode = useEditorStore((s) => s.mergeSelectedVirtualNode);
+  const updateLineNode = useEditorStore((s) => s.updateLineNode);
+  const createLineNodeForPlatform = useEditorStore((s) => s.createLineNodeForPlatform);
+  const updateStation = useEditorStore((s) => s.updateStation);
+  const addStationNote = useEditorStore((s) => s.addStationNote);
+  const removeStationNote = useEditorStore((s) => s.removeStationNote);
+  const groupSelectionIntoStation = useEditorStore((s) => s.groupSelectionIntoStation);
+  const updateProjectTitle = useEditorStore((s) => s.updateProjectTitle);
+
+  const lines = Object.values(project.lines);
+  const stations = Object.values(project.stations);
+  const lineNodes = Object.values(project.lineNodes);
+
+  return (
+    <aside className="w-76 shrink-0 bg-white border-l border-slate-200 flex flex-col h-full overflow-hidden text-xs">
+      <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 font-semibold text-slate-700 flex items-center justify-between">
+        <span>属性检查器</span>
+        {selection && (
+          <button
+            onClick={deleteSelection}
+            className="flex items-center gap-1 text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+            删除
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {!selection && (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-slate-500 mb-1 font-medium">
+                工程标题
+              </label>
+              <input
+                type="text"
+                value={project.title}
+                onChange={(e) => updateProjectTitle(e.target.value)}
+                className="w-full px-2 py-1.5 border border-slate-200 rounded bg-white"
+              />
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 space-y-1.5">
+              <div className="font-semibold text-slate-700">快捷操作说明</div>
+              <ul className="list-disc pl-4 space-y-1 text-[11px]">
+                <li>
+                  <kbd className="px-1 bg-white border rounded">V</kbd> 选择 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">S</kbd> 放站台 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">T</kbd> 画轨道 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">M</kbd> 配线设施
+                </li>
+                <li>点击站台拖动可按整数格移动（按住 Alt 单独拖动单个站台或查看同台半台）</li>
+                <li>Shift + 点击多个站台后可一键组合为地铁站</li>
+                <li>双击任意一段轨道可选中整条连续轨道链 (TrackChain)</li>
+                <li>选中地上/地下括号按 <kbd className="px-1 bg-white border rounded">F</kbd> 一键翻转方向</li>
+                <li>按住 <kbd className="px-1 bg-white border rounded">空格</kbd> 或鼠标中键拖动画布，滚轮缩放</li>
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* Multi-platform selection */}
+        {selection?.kind === 'multi_platforms' && (
+          <div className="space-y-3">
+            <div className="font-semibold text-slate-800">
+              已多选 {selection.ids.length} 个站台
+            </div>
+            <button
+              onClick={() => groupSelectionIntoStation()}
+              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>一键组合为同一个地铁站</span>
+            </button>
+          </div>
+        )}
+
+        {/* CrossPlatformPair Inspector */}
+        {selection?.kind === 'pair' && (() => {
+          const pair = project.crossPlatformPairs[selection.id];
+          if (!pair) return null;
+          const pA = project.platforms[pair.platformAId];
+          const pB = project.platforms[pair.platformBId];
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  同台换乘岛式站台 #{pair.id}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                  双侧式语法糖
+                </span>
+              </div>
+
+              <div>
+                <div className="text-slate-500 mb-1 font-medium">异长对齐方式</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['align_a', 'A侧对齐'],
+                      ['center', '居中对齐'],
+                      ['align_b', 'B侧对齐'],
+                    ] as Array<[CrossPlatformAlignment, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      onClick={() =>
+                        updateCrossPlatformPair(pair.id, { alignment: val })
+                      }
+                      className={`py-1.5 rounded border cursor-pointer ${
+                        pair.alignment === val
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between p-2 rounded border border-slate-200 bg-slate-50 cursor-pointer">
+                <span className="font-medium text-slate-700">
+                  分离岛式外观 (isSeparated)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(pair.isSeparated)}
+                  onChange={(e) =>
+                    updateCrossPlatformPair(pair.id, {
+                      isSeparated: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+
+              <div>
+                <div className="text-slate-500 mb-1 font-medium">贴合中缝样式</div>
+                <select
+                  value={pair.seamStyle}
+                  onChange={(e) =>
+                    updateCrossPlatformPair(pair.id, {
+                      seamStyle: e.target.value as 'line' | 'none' | 'dashed',
+                    })
+                  }
+                  className="w-full px-2 py-1 border border-slate-200 rounded bg-white"
+                >
+                  <option value="line">实线分隔</option>
+                  <option value="dashed">虚线分隔</option>
+                  <option value="none">无中缝线</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                <div className="text-slate-500 font-medium">分别编辑两个半台</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {pA && (
+                    <button
+                      onClick={() =>
+                        setSelection({ kind: 'platform', id: pA.id })
+                      }
+                      className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-left cursor-pointer"
+                    >
+                      <div className="font-semibold text-slate-700">
+                        半台 A #{pA.id}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        点击编辑色/节/编号
+                      </div>
+                    </button>
+                  )}
+                  {pB && (
+                    <button
+                      onClick={() =>
+                        setSelection({ kind: 'platform', id: pB.id })
+                      }
+                      className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-left cursor-pointer"
+                    >
+                      <div className="font-semibold text-slate-700">
+                        半台 B #{pB.id}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        点击编辑色/节/编号
+                      </div>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <button
+                onClick={() => unbindCrossPlatformPair(pair.id)}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <Unlink className="w-3.5 h-3.5" />
+                <span>拆分为两个独立侧式站台</span>
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* Single Platform Inspector */}
+        {selection?.kind === 'platform' && (() => {
+          const p = project.platforms[selection.id];
+          if (!p) return null;
+          const topo = derivePlatformTopology(project, p);
+          const ln =
+            p.lineNodeId !== UNBOUND_ID ? project.lineNodes[p.lineNodeId] : null;
+          const pair = findCrossPlatformPairForPlatform(project, p.id);
+
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-1 flex-wrap">
+                <span className="font-semibold text-slate-800">
+                  站台 #{p.id}
+                </span>
+                <div className="flex gap-1">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-medium">
+                    {topo.derivedType === 'island'
+                      ? '岛式站台'
+                      : topo.derivedType === 'side'
+                        ? '侧式站台'
+                        : '游离站台'}
+                  </span>
+                  {topo.isSpanishPart && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">
+                      西班牙式
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {pair && (
+                <button
+                  onClick={() => setSelection({ kind: 'pair', id: pair.id })}
+                  className="w-full py-1 px-2 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 cursor-pointer text-left"
+                >
+                  属于同台换乘组 #{pair.id} → 点击调整对齐方式
+                </button>
+              )}
+
+              {/* Integer Coordinates & Orientation */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="block">
+                  <span className="text-slate-500">网格 X</span>
+                  <input
+                    type="number"
+                    step={1}
+                    value={p.x}
+                    onChange={(e) =>
+                      updatePlatform(p.id, { x: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">网格 Y</span>
+                  <input
+                    type="number"
+                    step={1}
+                    value={p.y}
+                    onChange={(e) =>
+                      updatePlatform(p.id, { y: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">朝向</span>
+                  <select
+                    value={p.angle}
+                    onChange={(e) =>
+                      rotatePlatformTo(p.id, Number(e.target.value) as OrientationDeg)
+                    }
+                    className="w-full mt-0.5 px-1 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    {ORIENTATIONS.map((deg) => (
+                      <option key={deg} value={deg}>
+                        {deg}°
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Car Count & Color */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-slate-500">
+                    {ln && ln.lineId !== UNBOUND_ID ? '覆写节数(留空跟线)' : '站台节数'}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    placeholder={`${topo.effectiveCarCount}`}
+                    value={
+                      ln && ln.lineId !== UNBOUND_ID
+                        ? (p.overrideCarCount ?? '')
+                        : p.carCount
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      if (ln && ln.lineId !== UNBOUND_ID) {
+                        updatePlatform(p.id, { overrideCarCount: val });
+                      } else if (val !== undefined) {
+                        updatePlatform(p.id, { carCount: val });
+                      }
+                    }}
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">自身颜色(未绑线)</span>
+                  <input
+                    type="color"
+                    value={p.color}
+                    onChange={(e) => updatePlatform(p.id, { color: e.target.value })}
+                    className="w-full mt-0.5 h-7 border border-slate-200 rounded cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              {/* Separated Island toggle (only relevant for island) */}
+              {topo.derivedType === 'island' && (
+                <label className="flex items-center justify-between p-2 rounded border border-slate-200 bg-slate-50 cursor-pointer">
+                  <span className="font-medium text-slate-700">
+                    分离岛式外观 (isSeparated)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(p.isSeparated)}
+                    onChange={(e) =>
+                      updatePlatform(p.id, { isSeparated: e.target.checked })
+                    }
+                  />
+                </label>
+              )}
+
+              {/* Opacity & Stacking zLayer */}
+              <div className="space-y-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
+                <div className="font-semibold text-slate-700 flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5" />
+                  叠落与透明度
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['solid', '实心'],
+                      ['translucent', '半透明'],
+                      ['transparent', '全透明'],
+                    ] as Array<[OpacityMode, string]>
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      onClick={() => updatePlatform(p.id, { opacityMode: mode })}
+                      className={`py-1 rounded border cursor-pointer ${
+                        p.opacityMode === mode
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="block">
+                    <span className="text-slate-500">层高 zLayer</span>
+                    <input
+                      type="number"
+                      value={p.zLayer}
+                      onChange={(e) =>
+                        updatePlatform(p.id, { zLayer: Number(e.target.value) })
+                      }
+                      className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-slate-500">层高角标</span>
+                    <input
+                      type="text"
+                      placeholder="如 -2F / -3F"
+                      value={p.layerLabel ?? ''}
+                      onChange={(e) =>
+                        updatePlatform(p.id, { layerLabel: e.target.value })
+                      }
+                      className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Slot A & Slot B editors */}
+              {(['slotA', 'slotB'] as const).map((slotKey) => {
+                const slot = p[slotKey];
+                if (slot.trackEdgeId === UNBOUND_ID) return null;
+                return (
+                  <div
+                    key={slotKey}
+                    className="p-2 rounded-lg border border-slate-200 space-y-1.5"
+                  >
+                    <div className="font-semibold text-slate-700">
+                      {slotKey === 'slotA' ? 'A侧接口 (上/左)' : 'B侧接口 (下/右)'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <input
+                        type="text"
+                        placeholder="编号如1/X"
+                        value={slot.platformNo ?? ''}
+                        onChange={(e) =>
+                          updatePlatformSlot(p.id, slotKey, {
+                            platformNo: e.target.value,
+                          })
+                        }
+                        className="px-1.5 py-1 border border-slate-200 rounded"
+                      />
+                      <select
+                        value={slot.direction ?? 'forward'}
+                        onChange={(e) =>
+                          updatePlatformSlot(p.id, slotKey, {
+                            direction: e.target.value as
+                              | 'forward'
+                              | 'backward'
+                              | 'both',
+                          })
+                        }
+                        className="px-1 py-1 border border-slate-200 rounded bg-white"
+                      >
+                        <option value="forward">顺向 →</option>
+                        <option value="backward">逆向 ←</option>
+                        <option value="both">双向 ↔</option>
+                      </select>
+                      <select
+                        value={slot.boardingMode ?? 'both'}
+                        onChange={(e) =>
+                          updatePlatformSlot(p.id, slotKey, {
+                            boardingMode: e.target.value as BoardingMode,
+                          })
+                        }
+                        className="px-1 py-1 border border-slate-200 rounded bg-white"
+                      >
+                        <option value="both">正常上下</option>
+                        <option value="board_only">仅上客</option>
+                        <option value="alight_only">仅下客(居中)</option>
+                        <option value="closed">停用 (X)</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Upgrade Island -> Spanish */}
+              {topo.derivedType === 'island' && !topo.isSpanishPart && (
+                <button
+                  onClick={() => upgradePlatformToSpanish(p.id)}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 font-medium cursor-pointer"
+                >
+                  <Split className="w-3.5 h-3.5" />
+                  <span>外侧加装侧式站台 → 升级为西班牙式</span>
+                </button>
+              )}
+
+              {/* Soft Binding Section (LineNode / Line / Station) */}
+              <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
+                <div className="font-semibold text-slate-700">
+                  软绑定层级归属（0 = 游离未绑定）
+                </div>
+                <label className="block">
+                  <span className="text-slate-500">所属线路节点 (lineNodeId)</span>
+                  <select
+                    value={p.lineNodeId}
+                    onChange={(e) =>
+                      updatePlatform(p.id, { lineNodeId: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    <option value={0}>0 — 未绑定 (游离站台)</option>
+                    {lineNodes.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        节点 #{item.id} (line={item.lineId}, station={item.stationId})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {ln ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="block">
+                      <span className="text-slate-500">节点线路 (lineId)</span>
+                      <select
+                        value={ln.lineId}
+                        onChange={(e) =>
+                          updateLineNode(ln.id, { lineId: Number(e.target.value) })
+                        }
+                        className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                      >
+                        <option value={0}>0 (未绑线)</option>
+                        {lines.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            #{l.id} {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-500">所属地铁站</span>
+                      <select
+                        value={ln.stationId}
+                        onChange={(e) =>
+                          updateLineNode(ln.id, {
+                            stationId: Number(e.target.value),
+                          })
+                        }
+                        className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                      >
+                        <option value={0}>0 (未归站)</option>
+                        {stations.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            #{st.id} {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => createLineNodeForPlatform(p.id)}
+                    className="w-full py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  >
+                    + 为此站台新建线路节点
+                  </button>
+                )}
+
+                <button
+                  onClick={() => groupSelectionIntoStation()}
+                  className="w-full py-1 rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                >
+                  新建地铁站并归入
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* TrackEdge / TrackChain Inspector */}
+        {selection?.kind === 'edge' && (() => {
+          const edge = project.trackEdges[selection.id];
+          if (!edge) return null;
+          const targetIds = selection.chainEdgeIds ?? [edge.id];
+          const isChain = targetIds.length > 1;
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  {isChain
+                    ? `轨道链 (${targetIds.length} 段)`
+                    : `轨道边 #${edge.id}`}
+                </span>
+                {!isChain && (
+                  <button
+                    onClick={() => selectTrackChain(edge.id)}
+                    className="text-[11px] text-blue-600 hover:underline cursor-pointer flex items-center gap-0.5"
+                  >
+                    <GitBranch className="w-3 h-3" />
+                    选中整条轨道链
+                  </button>
+                )}
+              </div>
+
+              <label className="block">
+                <span className="text-slate-500">软绑定线路 (lineId，0 = 游离)</span>
+                <select
+                  value={edge.lineId}
+                  onChange={(e) =>
+                    updateTrackEdges(targetIds, { lineId: Number(e.target.value) })
+                  }
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                >
+                  <option value={0}>0 — 游离未绑线</option>
+                  {lines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      #{l.id} {l.name} ({l.carCount}节)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-slate-500">轨道颜色</span>
+                  <input
+                    type="color"
+                    value={edge.color}
+                    onChange={(e) =>
+                      updateTrackEdges(targetIds, { color: e.target.value })
+                    }
+                    className="w-full mt-0.5 h-7 border border-slate-200 rounded cursor-pointer"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">线型样式</span>
+                  <select
+                    value={edge.style}
+                    onChange={(e) =>
+                      updateTrackEdges(targetIds, {
+                        style: e.target.value as TrackStyle,
+                      })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    <option value="solid">实线（运营）</option>
+                    <option value="dashed">虚线（在建/规划）</option>
+                    <option value="dotted">点线（废弃）</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-slate-500">轨道类型</span>
+                  <select
+                    value={edge.edgeKind}
+                    onChange={(e) =>
+                      updateTrackEdges(targetIds, {
+                        edgeKind: e.target.value as TrackEdgeKind,
+                      })
+                    }
+                    className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    <option value="mainline">区间正线</option>
+                    <option value="platform">站台股道</option>
+                    <option value="crossover">渡线</option>
+                    <option value="siding">存车/折返线</option>
+                    <option value="connector">联络线(不并线)</option>
+                    <option value="depot">车辆段出入线</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">立交层级 (Elevation)</span>
+                  <input
+                    type="number"
+                    value={edge.elevation}
+                    onChange={(e) =>
+                      updateTrackEdges(targetIds, {
+                        elevation: Number(e.target.value),
+                      })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() =>
+                    updateTrackEdges(targetIds, {
+                      crossingMode: 'grade_separated',
+                    })
+                  }
+                  className={`py-1.5 rounded border cursor-pointer ${
+                    (edge.crossingMode ?? 'grade_separated') === 'grade_separated'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  立交（上跨白断口）
+                </button>
+                <button
+                  onClick={() =>
+                    updateTrackEdges(targetIds, { crossingMode: 'at_grade' })
+                  }
+                  className={`py-1.5 rounded border cursor-pointer ${
+                    edge.crossingMode === 'at_grade'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  平交（实线交叉）
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* TrackNode Inspector (VirtualNode, Turnout, Portal Bracket, Buffer) */}
+        {selection?.kind === 'node' && (() => {
+          const node = project.trackNodes[selection.id];
+          if (!node) return null;
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  轨道节点 #{node.id}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                  {node.kind}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-slate-500">整数 X</span>
+                  <input
+                    type="number"
+                    step={1}
+                    disabled={node.kind === 'port'}
+                    value={node.x}
+                    onChange={(e) =>
+                      updateTrackNode(node.id, { x: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">整数 Y</span>
+                  <input
+                    type="number"
+                    step={1}
+                    disabled={node.kind === 'port'}
+                    value={node.y}
+                    onChange={(e) =>
+                      updateTrackNode(node.id, { y: Number(e.target.value) })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+
+              {node.kind !== 'port' && (
+                <label className="block">
+                  <span className="text-slate-500">节点类型</span>
+                  <select
+                    value={node.kind}
+                    onChange={(e) =>
+                      updateTrackNode(node.id, {
+                        kind: e.target.value as typeof node.kind,
+                      })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                  >
+                    <option value="virtual">虚拟节点 (virtual)</option>
+                    <option value="turnout">道岔 (turnout)</option>
+                    <option value="portal">地上/地下分界括号 (portal)</option>
+                    <option value="buffer">车挡 (buffer)</option>
+                    <option value="endpoint">普通端点 (endpoint)</option>
+                  </select>
+                </label>
+              )}
+
+              {node.kind === 'portal' && node.portal && (
+                <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 space-y-2">
+                  <div className="font-semibold text-blue-900">
+                    地上/地下分界括号（括号内=地上段）
+                  </div>
+                  <button
+                    onClick={() => flipPortalNode(node.id)}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>翻转地上/地下方向 (快捷键 F)</span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() =>
+                        updateTrackNode(node.id, {
+                          portal: { ...node.portal!, span: 'single' },
+                        })
+                      }
+                      className={`py-1 rounded border cursor-pointer ${
+                        node.portal.span === 'single'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      单轨括号
+                    </button>
+                    <button
+                      onClick={() =>
+                        updateTrackNode(node.id, {
+                          portal: { ...node.portal!, span: 'double' },
+                        })
+                      }
+                      className={`py-1 rounded border cursor-pointer ${
+                        node.portal.span === 'double'
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      跨双线宽括号
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(node.kind === 'virtual' || node.kind === 'portal') && (
+                <button
+                  onClick={() => mergeSelectedVirtualNode(node.id)}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <Merge className="w-3.5 h-3.5" />
+                  <span>合并消除此中间节点</span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Station Inspector */}
+        {selection?.kind === 'station' && (() => {
+          const st = project.stations[selection.id];
+          if (!st) return null;
+          return (
+            <div className="space-y-3">
+              <div className="font-semibold text-slate-800">
+                地铁站 #{st.id}
+              </div>
+              <label className="block">
+                <span className="text-slate-500">站名</span>
+                <input
+                  type="text"
+                  value={st.name}
+                  onChange={(e) => updateStation(st.id, { name: e.target.value })}
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-500">英文/副标题（可选）</span>
+                <input
+                  type="text"
+                  value={st.subName ?? ''}
+                  onChange={(e) =>
+                    updateStation(st.id, { subName: e.target.value })
+                  }
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="block">
+                  <span className="text-slate-500">站名偏移 X</span>
+                  <input
+                    type="number"
+                    value={st.labelOffset.x}
+                    onChange={(e) =>
+                      updateStation(st.id, {
+                        labelOffset: {
+                          ...st.labelOffset,
+                          x: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-slate-500">站名偏移 Y</span>
+                  <input
+                    type="number"
+                    value={st.labelOffset.y}
+                    onChange={(e) =>
+                      updateStation(st.id, {
+                        labelOffset: {
+                          ...st.labelOffset,
+                          y: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center justify-between p-2 rounded border border-slate-200 bg-slate-50 cursor-pointer">
+                <span className="font-medium text-slate-700">枢纽虚线包围框</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(st.hubFrame?.enabled)}
+                  onChange={(e) =>
+                    updateStation(st.id, {
+                      hubFrame: {
+                        enabled: e.target.checked,
+                        title: st.hubFrame?.title ?? `${st.name}枢纽`,
+                        paddingGrids: st.hubFrame?.paddingGrids ?? 2,
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              {/* Descriptive notes (for stacked stations etc.) */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                <div className="font-semibold text-slate-700">
+                  站台叠落 / 换乘文字说明
+                </div>
+                {st.notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex items-center justify-between gap-1 p-1.5 rounded bg-slate-50 border border-slate-200"
+                  >
+                    <span className="text-[11px] text-slate-700 break-all">
+                      {n.text}
+                    </span>
+                    <button
+                      onClick={() => removeStationNote(st.id, n.id)}
+                      className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                <div className="flex gap-1">
+                  <input
+                    type="text"
+                    placeholder="如 -2F 1号线 / -3F 2号线"
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    className="flex-1 px-2 py-1 border border-slate-200 rounded min-w-0"
+                  />
+                  <button
+                    onClick={() => {
+                      addStationNote(st.id, noteText);
+                      setNoteText('');
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 text-white hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+    </aside>
+  );
+};

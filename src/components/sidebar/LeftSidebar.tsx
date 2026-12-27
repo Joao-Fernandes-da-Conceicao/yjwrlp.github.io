@@ -1,0 +1,506 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  Layers,
+  Link2,
+  Plus,
+  Route,
+  Trash2,
+  Unlink,
+} from 'lucide-react';
+import { UNBOUND_ID } from '../../core/schema/types';
+import { useEditorStore } from '../../store/useEditorStore';
+import { METRO_COLOR_PRESETS } from '../../presets/palettes';
+
+export const LeftSidebar: React.FC = () => {
+  const [tab, setTab] = useState<'lines' | 'hierarchy'>('lines');
+  const [newName, setNewName] = useState('');
+  const [newColor, setNewColor] = useState('#15803d');
+  const [newCars, setNewCars] = useState(6);
+  const [newLabel, setNewLabel] = useState('');
+
+  const project = useEditorStore((s) => s.project);
+  const activeLineId = useEditorStore((s) => s.activeLineId);
+  const activeColor = useEditorStore((s) => s.activeColor);
+  const activeCarCount = useEditorStore((s) => s.activeCarCount);
+  const activeLineBId = useEditorStore((s) => s.activeLineBId);
+  const activeColorB = useEditorStore((s) => s.activeColorB);
+  const activeCarCountB = useEditorStore((s) => s.activeCarCountB);
+  const crossAlignmentBrush = useEditorStore((s) => s.crossAlignmentBrush);
+  const crossSeparatedBrush = useEditorStore((s) => s.crossSeparatedBrush);
+  const stationPreset = useEditorStore((s) => s.stationPreset);
+  const tool = useEditorStore((s) => s.tool);
+  const lastBindReport = useEditorStore((s) => s.lastBindReport);
+
+  const setActiveLine = useEditorStore((s) => s.setActiveLine);
+  const setActiveColor = useEditorStore((s) => s.setActiveColor);
+  const setActiveCarCount = useEditorStore((s) => s.setActiveCarCount);
+  const setActiveLineB = useEditorStore((s) => s.setActiveLineB);
+  const setActiveColorB = useEditorStore((s) => s.setActiveColorB);
+  const setActiveCarCountB = useEditorStore((s) => s.setActiveCarCountB);
+  const setCrossAlignmentBrush = useEditorStore((s) => s.setCrossAlignmentBrush);
+  const setCrossSeparatedBrush = useEditorStore((s) => s.setCrossSeparatedBrush);
+  const createLine = useEditorStore((s) => s.createLine);
+  const updateLine = useEditorStore((s) => s.updateLine);
+  const removeLine = useEditorStore((s) => s.removeLine);
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
+  const clearBindReport = useEditorStore((s) => s.clearBindReport);
+
+  const lines = Object.values(project.lines);
+  const stations = Object.values(project.stations);
+  const lineNodes = Object.values(project.lineNodes);
+  const platforms = Object.values(project.platforms);
+
+  const unboundPlatforms = platforms.filter((p) => p.lineNodeId === UNBOUND_ID);
+  const unboundLineNodes = lineNodes.filter((ln) => ln.stationId === UNBOUND_ID);
+
+  const handleAddLine = (e: React.FormEvent) => {
+    e.preventDefault();
+    createLine(newName || `新线路`, newColor, newCars, newLabel || undefined);
+    setNewName('');
+    setNewLabel('');
+  };
+
+  return (
+    <aside className="w-72 shrink-0 bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden text-xs">
+      {/* Tabs */}
+      <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
+        <button
+          onClick={() => setTab('lines')}
+          className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
+            tab === 'lines'
+              ? 'border-blue-600 text-blue-700 bg-white'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Route className="w-3.5 h-3.5" />
+          <span>线路与画笔</span>
+        </button>
+        <button
+          onClick={() => setTab('hierarchy')}
+          className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
+            tab === 'hierarchy'
+              ? 'border-blue-600 text-blue-700 bg-white'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>四层大纲</span>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {tab === 'lines' ? (
+          <>
+            {/* Unbound Free Brush (lineId = 0) */}
+            <div
+              onClick={() => setActiveLine(UNBOUND_ID)}
+              className={`p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                activeLineId === UNBOUND_ID
+                  ? 'border-blue-500 bg-blue-50/60'
+                  : 'border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+                  <Unlink className="w-3.5 h-3.5 text-slate-500" />
+                  <span>游离画笔（lineId = 0）</span>
+                </div>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">
+                  未绑线
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={activeColor}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    setActiveLine(UNBOUND_ID);
+                    setActiveColor(e.target.value);
+                  }}
+                  className="w-7 h-6 rounded border border-slate-300 cursor-pointer"
+                />
+                <label
+                  className="flex items-center gap-1 text-slate-600"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span>节数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={activeCarCount}
+                    onChange={(e) => {
+                      setActiveLine(UNBOUND_ID);
+                      setActiveCarCount(Number(e.target.value));
+                    }}
+                    className="w-12 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
+                  />
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  → {activeCarCount}格长
+                </span>
+              </div>
+            </div>
+
+            {/* Cross-platform second line selector when placing CrossPlatform */}
+            {tool === 'place_station' && stationPreset === 'cross_platform' && (
+              <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50/70 space-y-2">
+                <div className="font-semibold text-amber-900">
+                  同台换乘 · 第二侧（B侧）配置
+                </div>
+                <select
+                  value={activeLineBId}
+                  onChange={(e) => setActiveLineB(Number(e.target.value))}
+                  className="w-full bg-white border border-amber-200 rounded px-2 py-1"
+                >
+                  <option value={0}>0 — 游离未绑线（自选色/节数）</option>
+                  {lines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      #{l.id} {l.name} ({l.carCount}节)
+                    </option>
+                  ))}
+                </select>
+                {activeLineBId === UNBOUND_ID && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={activeColorB}
+                      onChange={(e) => setActiveColorB(e.target.value)}
+                      className="w-7 h-6 rounded border border-slate-300"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={activeCarCountB}
+                      onChange={(e) => setActiveCarCountB(Number(e.target.value))}
+                      className="w-12 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
+                    />
+                    <span className="text-slate-500">节</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-3 gap-1">
+                  {(['align_a', 'center', 'align_b'] as const).map((al) => (
+                    <button
+                      key={al}
+                      onClick={() => setCrossAlignmentBrush(al)}
+                      className={`py-1 rounded border text-[11px] cursor-pointer ${
+                        crossAlignmentBrush === al
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-white text-slate-700 border-amber-200'
+                      }`}
+                    >
+                      {al === 'align_a'
+                        ? 'A侧对齐'
+                        : al === 'center'
+                          ? '居中对齐'
+                          : 'B侧对齐'}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-1.5 text-amber-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={crossSeparatedBrush}
+                    onChange={(e) => setCrossSeparatedBrush(e.target.checked)}
+                  />
+                  <span>分离岛式同台外观 (isSeparated)</span>
+                </label>
+              </div>
+            )}
+
+            {/* Existing Lines List */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-semibold text-slate-700">
+                  已注册线路 ({lines.length})
+                </span>
+                <button
+                  onClick={() => runAutoBindLines()}
+                  className="flex items-center gap-1 text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                >
+                  <Link2 className="w-3 h-3" />
+                  一键按色绑定
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {lines.map((ln) => {
+                  const isActive = activeLineId === ln.id;
+                  return (
+                    <div
+                      key={ln.id}
+                      onClick={() => setActiveLine(ln.id)}
+                      className={`p-2 rounded-lg border cursor-pointer transition-colors ${
+                        isActive
+                          ? 'border-blue-500 bg-blue-50/50'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <input
+                            type="color"
+                            value={ln.color}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              updateLine(ln.id, { color: e.target.value })
+                            }
+                            className="w-5 h-5 rounded border border-slate-200 cursor-pointer shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={ln.name}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              updateLine(ln.id, { name: e.target.value })
+                            }
+                            className="font-semibold text-slate-800 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-24 truncate"
+                          />
+                          <span className="text-[10px] text-slate-400">#{ln.id}</span>
+                        </div>
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={ln.carCount}
+                            onChange={(e) =>
+                              updateLine(ln.id, {
+                                carCount: Number(e.target.value),
+                              })
+                            }
+                            className="w-11 px-1 py-0.5 border border-slate-200 rounded bg-white text-center font-medium"
+                            title="修改节数实时联动该线路所有站台长度"
+                          />
+                          <span className="text-slate-500">节</span>
+                          <button
+                            onClick={() => removeLine(ln.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="删除线路（已绑定图元软解绑回 0）"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Bind conflict report */}
+            {lastBindReport && lastBindReport.conflicts.length > 0 && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 space-y-1">
+                <div className="flex items-center justify-between font-semibold">
+                  <span className="flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    发现 {lastBindReport.conflicts.length} 处多线连通冲突
+                  </span>
+                  <button
+                    onClick={clearBindReport}
+                    className="text-[10px] underline cursor-pointer"
+                  >
+                    关闭
+                  </button>
+                </div>
+                {lastBindReport.conflicts.map((c, idx) => (
+                  <div key={idx} className="text-[11px]">
+                    同色分量同时连接了线路{' '}
+                    {c.conflictingLineIds.map((id) => `#${id}`).join('、')}，已跳过覆盖。
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Create new Line form */}
+            <form
+              onSubmit={handleAddLine}
+              className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2"
+            >
+              <div className="font-semibold text-slate-700">新建线路</div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={newColor}
+                  onChange={(e) => setNewColor(e.target.value)}
+                  className="w-7 h-7 rounded border border-slate-300 cursor-pointer shrink-0"
+                />
+                <input
+                  type="text"
+                  placeholder="线路名 (如 18号线)"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="flex-1 px-2 py-1 border border-slate-200 rounded bg-white min-w-0"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1 text-slate-600">
+                  <span>节数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={newCars}
+                    onChange={(e) => setNewCars(Number(e.target.value))}
+                    className="w-12 px-1.5 py-1 border border-slate-200 rounded bg-white text-center"
+                  />
+                </label>
+                <input
+                  type="text"
+                  placeholder="图例车型(可选如7As)"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  className="flex-1 px-2 py-1 border border-slate-200 rounded bg-white min-w-0"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {METRO_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      setNewColor(preset.color);
+                      setNewCars(preset.defaultCars);
+                      if (!newName) setNewName(preset.name.split(' / ')[0]);
+                      setNewLabel(preset.trainTypeLabel ?? '');
+                    }}
+                    className="w-4 h-4 rounded-full border border-white shadow-xs cursor-pointer hover:scale-110 transition-transform"
+                    style={{ backgroundColor: preset.color }}
+                    title={`${preset.name} (${preset.defaultCars}节)`}
+                  />
+                ))}
+              </div>
+              <button
+                type="submit"
+                className="w-full flex items-center justify-center gap-1 py-1.5 rounded bg-slate-800 text-white font-medium hover:bg-slate-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>添加线路</span>
+              </button>
+            </form>
+          </>
+        ) : (
+          /* Hierarchy Tab: Station -> LineNode -> Platform + Unbound (0) items */
+          <div className="space-y-3">
+            <div>
+              <div className="font-semibold text-slate-700 mb-1.5">
+                地铁站 ({stations.length})
+              </div>
+              <div className="space-y-1.5">
+                {stations.map((st) => {
+                  const stLNs = lineNodes.filter((ln) => ln.stationId === st.id);
+                  return (
+                    <div
+                      key={st.id}
+                      className="rounded-lg border border-slate-200 p-2 bg-slate-50/50 space-y-1"
+                    >
+                      <button
+                        onClick={() => setSelection({ kind: 'station', id: st.id })}
+                        className="w-full text-left font-semibold text-slate-800 hover:text-blue-600 cursor-pointer flex items-center justify-between"
+                      >
+                        <span className="truncate">{st.name}</span>
+                        <span className="text-[10px] text-slate-400">#{st.id}</span>
+                      </button>
+                      <div className="pl-2 space-y-1 border-l border-slate-200">
+                        {stLNs.map((ln) => {
+                          const line =
+                            ln.lineId !== UNBOUND_ID
+                              ? project.lines[ln.lineId]
+                              : null;
+                          const lnPlats = platforms.filter(
+                            (p) => p.lineNodeId === ln.id,
+                          );
+                          return (
+                            <div key={ln.id} className="space-y-0.5">
+                              <div className="flex items-center gap-1 text-[11px] text-slate-600">
+                                <span
+                                  className="w-2 h-2 rounded-full"
+                                  style={{
+                                    backgroundColor: line?.color ?? '#94a3b8',
+                                  }}
+                                />
+                                <span>
+                                  节点 #{ln.id} ({line ? line.name : '未绑线 0'})
+                                </span>
+                              </div>
+                              <div className="pl-3 space-y-0.5">
+                                {lnPlats.map((p) => (
+                                  <button
+                                    key={p.id}
+                                    onClick={() =>
+                                      setSelection({ kind: 'platform', id: p.id })
+                                    }
+                                    className="block w-full text-left text-[11px] text-slate-500 hover:text-blue-600 cursor-pointer"
+                                  >
+                                    站台 #{p.id} ({p.x},{p.y})
+                                    {p.layerLabel ? ` [${p.layerLabel}]` : ''}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Unbound items (id = 0) */}
+            {(unboundPlatforms.length > 0 || unboundLineNodes.length > 0) && (
+              <div className="rounded-lg border border-dashed border-slate-300 p-2.5 bg-slate-50 space-y-1.5">
+                <div className="font-semibold text-slate-600">
+                  游离未归组图元（外键 = 0）
+                </div>
+                {unboundLineNodes.map((ln) => {
+                  const lnPlats = platforms.filter((p) => p.lineNodeId === ln.id);
+                  return (
+                    <div key={ln.id} className="text-[11px] text-slate-600">
+                      未归站节点 #{ln.id} (lineId={ln.lineId})
+                      <div className="pl-2">
+                        {lnPlats.map((p) => (
+                          <button
+                            key={p.id}
+                            onClick={() =>
+                              setSelection({ kind: 'platform', id: p.id })
+                            }
+                            className="block text-left text-blue-600 hover:underline cursor-pointer"
+                          >
+                            站台 #{p.id} ({p.x},{p.y})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                {unboundPlatforms.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelection({ kind: 'platform', id: p.id })}
+                    className="flex items-center justify-between w-full text-left text-[11px] text-slate-600 hover:text-blue-600 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      游离站台 #{p.id} ({p.x},{p.y})
+                    </span>
+                    <span className="text-slate-400">lineNodeId=0</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

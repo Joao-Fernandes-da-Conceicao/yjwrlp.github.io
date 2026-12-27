@@ -1,0 +1,454 @@
+import React, { useRef } from 'react';
+import {
+  Download,
+  FileJson,
+  FolderOpen,
+  Grid3X3,
+  Hand,
+  Image,
+  Link2,
+  MousePointer2,
+  PlusSquare,
+  Redo2,
+  RotateCcw,
+  Route,
+  Sparkles,
+  SquareDot,
+  Trash2,
+  Undo2,
+  Wrench,
+  BookOpen,
+} from 'lucide-react';
+import { useEditorStore, FacilityPreset } from '../../store/useEditorStore';
+import { StationTemplateKind } from '../../core/macros/templates';
+import { OrientationDeg } from '../../core/schema/types';
+import { ORIENTATIONS } from '../../core/geometry/grid';
+import {
+  downloadBlob,
+  exportPngFile,
+  exportSvgFile,
+  parseProjectJSON,
+  serializeProjectJSON,
+} from '../../core/export/exporters';
+
+interface TopToolbarProps {
+  svgRef: React.RefObject<SVGSVGElement | null>;
+}
+
+const STATION_PRESETS: Array<{ value: StationTemplateKind; label: string }> = [
+  { value: 'island', label: '标准岛式' },
+  { value: 'separated_island', label: '分离岛式' },
+  { value: 'double_side', label: '双侧式' },
+  { value: 'single_side', label: '单侧式' },
+  { value: 'spanish', label: '西班牙式' },
+  { value: 'cross_platform', label: '同台换乘' },
+];
+
+const FACILITY_PRESETS: Array<{ value: FacilityPreset; label: string }> = [
+  { value: 'virtual_node', label: '虚拟节点' },
+  { value: 'single_backslash', label: '单渡线 (\\)' },
+  { value: 'single_slash', label: '单渡线 (/)' },
+  { value: 'scissors', label: '交叉渡线 (X)' },
+  { value: 'siding', label: '存车折返线' },
+  { value: 'portal', label: '地上/地下括号' },
+  { value: 'buffer', label: '车挡' },
+];
+
+export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const project = useEditorStore((s) => s.project);
+  const tool = useEditorStore((s) => s.tool);
+  const stationPreset = useEditorStore((s) => s.stationPreset);
+  const placeOrientation = useEditorStore((s) => s.placeOrientation);
+  const placeCreateStation = useEditorStore((s) => s.placeCreateStation);
+  const trackDrawMode = useEditorStore((s) => s.trackDrawMode);
+  const routingBias = useEditorStore((s) => s.routingBias);
+  const trackStyleBrush = useEditorStore((s) => s.trackStyleBrush);
+  const trackElevationBrush = useEditorStore((s) => s.trackElevationBrush);
+  const facilityPreset = useEditorStore((s) => s.facilityPreset);
+  const pastLen = useEditorStore((s) => s.past.length);
+  const futureLen = useEditorStore((s) => s.future.length);
+  const selection = useEditorStore((s) => s.selection);
+  const showGrid = useEditorStore((s) => s.showGrid);
+  const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
+  const showLegend = useEditorStore((s) => s.showLegend);
+
+  const setTool = useEditorStore((s) => s.setTool);
+  const setStationPreset = useEditorStore((s) => s.setStationPreset);
+  const setPlaceOrientation = useEditorStore((s) => s.setPlaceOrientation);
+  const setPlaceCreateStation = useEditorStore((s) => s.setPlaceCreateStation);
+  const setTrackDrawMode = useEditorStore((s) => s.setTrackDrawMode);
+  const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
+  const setTrackStyleBrush = useEditorStore((s) => s.setTrackStyleBrush);
+  const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
+  const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
+  const deleteSelection = useEditorStore((s) => s.deleteSelection);
+  const toggleGrid = useEditorStore((s) => s.toggleGrid);
+  const toggleVirtualNodes = useEditorStore((s) => s.toggleVirtualNodes);
+  const toggleLegend = useEditorStore((s) => s.toggleLegend);
+  const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
+  const loadProject = useEditorStore((s) => s.loadProject);
+  const resetToDemo = useEditorStore((s) => s.resetToDemo);
+  const resetToBlank = useEditorStore((s) => s.resetToBlank);
+  const showToast = useEditorStore((s) => s.showToast);
+
+  const handleSaveJson = () => {
+    const json = serializeProjectJSON(project);
+    downloadBlob(
+      new Blob([json], { type: 'application/json;charset=utf-8' }),
+      `${project.title || 'rail-map'}.json`,
+    );
+    showToast('已导出工程 JSON 文件');
+  };
+
+  const handleLoadJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseProjectJSON(String(reader.result ?? ''));
+        loadProject(parsed);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '导入失败');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleExportSvg = () => {
+    if (!svgRef.current) return;
+    exportSvgFile(svgRef.current, `${project.title || 'rail-map'}.svg`);
+    showToast('已导出无损矢量 SVG');
+  };
+
+  const handleExportPng = async () => {
+    if (!svgRef.current) return;
+    try {
+      await exportPngFile(svgRef.current, `${project.title || 'rail-map'}.png`, 2);
+      showToast('已导出 2x 高清 PNG');
+    } catch {
+      showToast('PNG 导出失败');
+    }
+  };
+
+  const toolBtn = (active: boolean) =>
+    `flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+      active
+        ? 'bg-blue-600 text-white shadow-xs'
+        : 'text-slate-700 hover:bg-slate-100'
+    }`;
+
+  return (
+    <header className="bg-white border-b border-slate-200 select-none z-20">
+      {/* Row 1: Primary Tools & File Actions */}
+      <div className="flex items-center justify-between px-3 py-1.5 gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 pr-2 border-r border-slate-200">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded bg-blue-600 text-white font-bold text-xs">
+              R
+            </span>
+            <span className="font-bold text-sm text-slate-800 tracking-tight">
+              YJWRailLinePainter
+            </span>
+          </div>
+
+          <button
+            className={toolBtn(tool === 'select')}
+            onClick={() => setTool('select')}
+            title="选择与拖拽 (V)"
+          >
+            <MousePointer2 className="w-3.5 h-3.5" />
+            <span>选择</span>
+          </button>
+          <button
+            className={toolBtn(tool === 'place_station')}
+            onClick={() => setTool('place_station')}
+            title="放置站台模板 (S)"
+          >
+            <PlusSquare className="w-3.5 h-3.5" />
+            <span>放站台</span>
+          </button>
+          <button
+            className={toolBtn(tool === 'draw_track')}
+            onClick={() => setTool('draw_track')}
+            title="绘制轨道与自动虚拟节点 (T)"
+          >
+            <Route className="w-3.5 h-3.5" />
+            <span>画轨道</span>
+          </button>
+          <button
+            className={toolBtn(tool === 'facility')}
+            onClick={() => setTool('facility')}
+            title="插入渡线/存车线/虚拟节点/地上地下括号 (M)"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>配线设施</span>
+          </button>
+          <button
+            className={toolBtn(tool === 'pan')}
+            onClick={() => setTool('pan')}
+            title="拖动画布 (H 或按住空格)"
+          >
+            <Hand className="w-3.5 h-3.5" />
+            <span>平移</span>
+          </button>
+
+          <div className="h-5 w-px bg-slate-200 mx-1" />
+
+          <button
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+            disabled={pastLen === 0}
+            onClick={undo}
+            title="撤销 (Ctrl+Z)"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+            disabled={futureLen === 0}
+            onClick={redo}
+            title="重做 (Ctrl+Y)"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+          <button
+            className="p-1.5 rounded text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"
+            disabled={!selection}
+            onClick={deleteSelection}
+            title="删除选中项 (Delete)"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Right actions: One-Click Bind, View toggles, Export */}
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => runAutoBindLines()}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+            title="按相同颜色与轨道连通关系，一键将未绑定(0)图元归组并绑定到线路"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span>一键按色绑线</span>
+          </button>
+
+          <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+          <button
+            onClick={toggleGrid}
+            className={`p-1.5 rounded cursor-pointer ${showGrid ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title="显示/隐藏整数网格"
+          >
+            <Grid3X3 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={toggleVirtualNodes}
+            className={`p-1.5 rounded cursor-pointer ${showVirtualNodes ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title="显示/隐藏编辑态虚拟节点与道岔锚点"
+          >
+            <SquareDot className="w-4 h-4" />
+          </button>
+          <button
+            onClick={toggleLegend}
+            className={`p-1.5 rounded cursor-pointer ${showLegend ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title="显示/隐藏图例浮层"
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+
+          <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+          <button
+            onClick={handleSaveJson}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
+            title="保存工程 JSON"
+          >
+            <FileJson className="w-3.5 h-3.5" />
+            <span>保存</span>
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
+            title="打开工程 JSON"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>打开</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            className="hidden"
+            onChange={handleLoadJson}
+          />
+          <button
+            onClick={handleExportSvg}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
+            title="导出无损矢量 SVG"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>SVG</span>
+          </button>
+          <button
+            onClick={handleExportPng}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
+            title="导出 2x 高清 PNG"
+          >
+            <Image className="w-3.5 h-3.5" />
+            <span>PNG</span>
+          </button>
+
+          <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+          <button
+            onClick={resetToDemo}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+            title="载入大湾区配线示范图"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <span>示范图</span>
+          </button>
+          <button
+            onClick={resetToBlank}
+            className="flex items-center gap-1 px-2 py-1.5 rounded text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+            title="新建空白画布"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>清空</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Contextual Sub-Toolbar for active tool */}
+      {(tool === 'place_station' || tool === 'draw_track' || tool === 'facility') && (
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-xs flex-wrap">
+          {tool === 'place_station' && (
+            <>
+              <span className="text-slate-500 font-medium">站台模板：</span>
+              {STATION_PRESETS.map((p) => (
+                <button
+                  key={p.value}
+                  onClick={() => setStationPreset(p.value)}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    stationPreset === p.value
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+              <div className="h-4 w-px bg-slate-300 mx-1" />
+              <label className="flex items-center gap-1 text-slate-600">
+                <span>朝向</span>
+                <select
+                  value={placeOrientation}
+                  onChange={(e) =>
+                    setPlaceOrientation(Number(e.target.value) as OrientationDeg)
+                  }
+                  className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs"
+                >
+                  {ORIENTATIONS.map((deg) => (
+                    <option key={deg} value={deg}>
+                      {deg}°
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1 text-slate-600 cursor-pointer ml-1">
+                <input
+                  type="checkbox"
+                  checked={placeCreateStation}
+                  onChange={(e) => setPlaceCreateStation(e.target.checked)}
+                />
+                <span>同时创建地铁站外壳（取消则放游离站台 id=0）</span>
+              </label>
+            </>
+          )}
+
+          {tool === 'draw_track' && (
+            <>
+              <span className="text-slate-500 font-medium">画线模式：</span>
+              <button
+                onClick={() => setTrackDrawMode('single')}
+                className={`px-2 py-1 rounded border cursor-pointer ${
+                  trackDrawMode === 'single'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                自由单轨（推荐）
+              </button>
+              <button
+                onClick={() => setTrackDrawMode('double')}
+                className={`px-2 py-1 rounded border cursor-pointer ${
+                  trackDrawMode === 'double'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                双线并行画笔 (±1格)
+              </button>
+              <div className="h-4 w-px bg-slate-300 mx-1" />
+              <button
+                onClick={cycleRoutingBias}
+                className="px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                title="快捷键 R 切换 45° 收窄/拐点位置"
+              >
+                拐向 (R)：<span className="font-semibold text-blue-600">{routingBias}</span>
+              </button>
+              <select
+                value={trackStyleBrush}
+                onChange={(e) =>
+                  setTrackStyleBrush(e.target.value as 'solid' | 'dashed' | 'dotted')
+                }
+                className="bg-white border border-slate-200 rounded px-1.5 py-1 text-xs"
+              >
+                <option value="solid">实线（运营）</option>
+                <option value="dashed">虚线（在建/规划）</option>
+                <option value="dotted">点线（废弃/拆除）</option>
+              </select>
+              <label className="flex items-center gap-1 text-slate-600">
+                <span>立交层级</span>
+                <input
+                  type="number"
+                  value={trackElevationBrush}
+                  onChange={(e) => setTrackElevationBrush(Number(e.target.value))}
+                  className="w-12 bg-white border border-slate-200 rounded px-1.5 py-0.5 text-center"
+                />
+              </label>
+              <span className="text-slate-400">拖拽起止格点拉线；拖到已有轨道自动插入虚拟节点</span>
+            </>
+          )}
+
+          {tool === 'facility' && (
+            <>
+              <span className="text-slate-500 font-medium">设施类型：</span>
+              {FACILITY_PRESETS.map((f) => (
+                <button
+                  key={f.value}
+                  onClick={() => setFacilityPreset(f.value)}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    facilityPreset === f.value
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <span className="text-slate-400 ml-1">
+                点击轨道或双线中央整数格点即可插入
+              </span>
+            </>
+          )}
+        </div>
+      )}
+    </header>
+  );
+};

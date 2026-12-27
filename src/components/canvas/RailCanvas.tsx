@@ -1,0 +1,920 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  EntityId,
+  UNBOUND_ID,
+} from '../../core/schema/types';
+import {
+  buildRoundedPolylinePath,
+  computeOctilinearGridPoints,
+  getOrientationVectors,
+  GridVec,
+  pixelToGrid,
+  Point2D,
+  vectorToOrientation,
+} from '../../core/geometry/grid';
+import {
+  extractTrackChains,
+  getStationGridBounds,
+} from '../../core/topology/analysis';
+import { useEditorStore } from '../../store/useEditorStore';
+import { CrossPlatformSvg, StandalonePlatformSvg } from './PlatformRenderer';
+import { BufferStopSvg, PortalBracketSvg } from './TrackSymbols';
+
+interface RailCanvasProps {
+  svgRef: React.RefObject<SVGSVGElement | null>;
+}
+
+type DragState =
+  | {
+      kind: 'pan';
+      startClientX: number;
+      startClientY: number;
+      origPanX: number;
+      origPanY: number;
+    }
+  | {
+      kind: 'platforms';
+      platformIds: EntityId[];
+      lastGrid: GridVec;
+      moved: boolean;
+    }
+  | {
+      kind: 'node';
+      nodeId: EntityId;
+      lastGrid: GridVec;
+      moved: boolean;
+    }
+  | {
+      kind: 'draw_track';
+      startGrid: GridVec;
+      currGrid: GridVec;
+    };
+
+function dashForStyle(style: string): string | undefined {
+  if (style === 'dashed') return '7 4';
+  if (style === 'dotted') return '2.5 3.5';
+  return undefined;
+}
+
+export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
+  const project = useEditorStore((s) => s.project);
+  const tool = useEditorStore((s) => s.tool);
+  const stationPreset = useEditorStore((s) => s.stationPreset);
+  const placeOrientation = useEditorStore((s) => s.placeOrientation);
+  const trackDrawMode = useEditorStore((s) => s.trackDrawMode);
+  const routingBias = useEditorStore((s) => s.routingBias);
+  const activeColor = useEditorStore((s) => s.activeColor);
+  const activeCarCount = useEditorStore((s) => s.activeCarCount);
+  const selection = useEditorStore((s) => s.selection);
+  const viewport = useEditorStore((s) => s.viewport);
+  const showGrid = useEditorStore((s) => s.showGrid);
+  const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
+  const showLegend = useEditorStore((s) => s.showLegend);
+  const cursorGrid = useEditorStore((s) => s.cursorGrid);
+
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const selectTrackChain = useEditorStore((s) => s.selectTrackChain);
+  const setViewport = useEditorStore((s) => s.setViewport);
+  const setCursorGrid = useEditorStore((s) => s.setCursorGrid);
+  const placeStationAt = useEditorStore((s) => s.placeStationAt);
+  const drawTrackBetween = useEditorStore((s) => s.drawTrackBetween);
+  const applyFacilityAt = useEditorStore((s) => s.applyFacilityAt);
+  const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot);
+  const moveSelectedPlatformsLive = useEditorStore((s) => s.moveSelectedPlatformsLive);
+  const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
+
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const spaceDownRef = useRef(false);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space') spaceDownRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') spaceDownRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  const { gridCellPx, cornerRadiusPx } = project.settings;
+
+  const clientToGrid = (clientX: number, clientY: number): GridVec => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const rect = svg.getBoundingClientRect();
+    const worldX = (clientX - rect.left - viewport.panX) / viewport.zoom;
+    const worldY = (clientY - rect.top - viewport.panY) / viewport.zoom;
+    return pixelToGrid(worldX, worldY, gridCellPx);
+  };
+
+  // Derive TrackChains sorted by elevation ascending
+  const chains = useMemo(() => extractTrackChains(project), [project]);
+
+  // Separate platforms that belong to CrossPlatformPairs vs standalone platforms
+  const pairedPlatformIds = useMemo(() => {
+    const set = new Set<EntityId>();
+    for (const pair of Object.values(project.crossPlatformPairs)) {
+      set.add(pair.platformAId);
+      set.add(pair.platformBId);
+    }
+    return set;
+  }, [project.crossPlatformPairs]);
+
+  // Sort platforms and pairs by zLayer ascending (so upper levels render cleanly over lower translucent ones)
+  const renderPlatforms = useMemo(() => {
+    type Item =
+      | { kind: 'single'; zLayer: number; id: EntityId }
+      | { kind: 'pair'; zLayer: number; id: EntityId };
+
+    const items: Item[] = [];
+    for (const p of Object.values(project.platforms)) {
+      if (pairedPlatformIds.has(p.id)) continue;
+      items.push({ kind: 'single', zLayer: p.zLayer, id: p.id });
+    }
+    for (const pair of Object.values(project.crossPlatformPairs)) {
+      const pA = project.platforms[pair.platformAId];
+      items.push({ kind: 'pair', zLayer: pA?.zLayer ?? -2, id: pair.id });
+    }
+    items.sort((a, b) => a.zLayer - b.zLayer || a.id - b.id);
+    return items;
+  }, [project.platforms, project.crossPlatformPairs, pairedPlatformIds]);
+
+  const selectedEdgeIdSet = useMemo(() => {
+    const s = new Set<EntityId>();
+    if (selection?.kind === 'edge') {
+      if (selection.chainEdgeIds) {
+        selection.chainEdgeIds.forEach((id) => s.add(id));
+      } else {
+        s.add(selection.id);
+      }
+    }
+    return s;
+  }, [selection]);
+
+  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextZoom = Math.max(0.2, Math.min(3.5, viewport.zoom * factor));
+    const ratio = nextZoom / viewport.zoom;
+    const nextPanX = mx - (mx - viewport.panX) * ratio;
+    const nextPanY = my - (my - viewport.panY) * ratio;
+
+    setViewport({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    // Middle button, Space+Click, or Pan tool
+    if (e.button === 1 || tool === 'pan' || spaceDownRef.current) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({
+        kind: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origPanX: viewport.panX,
+        origPanY: viewport.panY,
+      });
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    const g = clientToGrid(e.clientX, e.clientY);
+
+    if (tool === 'place_station') {
+      placeStationAt(g.x, g.y);
+      return;
+    }
+
+    if (tool === 'facility') {
+      applyFacilityAt(g.x, g.y);
+      return;
+    }
+
+    if (tool === 'draw_track') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ kind: 'draw_track', startGrid: g, currGrid: g });
+      return;
+    }
+
+    // Select tool clicking blank background clears selection
+    setSelection(null);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const g = clientToGrid(e.clientX, e.clientY);
+    if (!cursorGrid || cursorGrid.x !== g.x || cursorGrid.y !== g.y) {
+      setCursorGrid(g);
+    }
+
+    if (!drag) return;
+
+    if (drag.kind === 'pan') {
+      setViewport({
+        panX: drag.origPanX + (e.clientX - drag.startClientX),
+        panY: drag.origPanY + (e.clientY - drag.startClientY),
+      });
+      return;
+    }
+
+    if (drag.kind === 'draw_track') {
+      if (drag.currGrid.x !== g.x || drag.currGrid.y !== g.y) {
+        setDrag({ ...drag, currGrid: g });
+      }
+      return;
+    }
+
+    if (drag.kind === 'platforms') {
+      const dx = g.x - drag.lastGrid.x;
+      const dy = g.y - drag.lastGrid.y;
+      if (dx !== 0 || dy !== 0) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveSelectedPlatformsLive(drag.platformIds, dx, dy);
+        setDrag({ ...drag, lastGrid: g, moved: true });
+      }
+      return;
+    }
+
+    if (drag.kind === 'node') {
+      if (g.x !== drag.lastGrid.x || g.y !== drag.lastGrid.y) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveTrackNodeLive(drag.nodeId, g.x, g.y);
+        setDrag({ ...drag, lastGrid: g, moved: true });
+      }
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!drag) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (drag.kind === 'draw_track') {
+      drawTrackBetween(drag.startGrid, drag.currGrid);
+    }
+    setDrag(null);
+  };
+
+  const handlePlatformPointerDown = (
+    e: React.PointerEvent,
+    platformId: EntityId,
+  ) => {
+    if (tool !== 'select' || e.button !== 0 || spaceDownRef.current) return;
+    e.stopPropagation();
+
+    const p = project.platforms[platformId];
+    if (!p) return;
+
+    // Shift-click toggles multi-platform selection (for grouping into a Station)
+    if (e.shiftKey) {
+      const currIds =
+        selection?.kind === 'multi_platforms'
+          ? selection.ids
+          : selection?.kind === 'platform'
+            ? [selection.id]
+            : [];
+      const next = currIds.includes(platformId)
+        ? currIds.filter((id) => id !== platformId)
+        : [...currIds, platformId];
+      setSelection(
+        next.length > 1
+          ? { kind: 'multi_platforms', ids: next }
+          : next.length === 1
+            ? { kind: 'platform', id: next[0] }
+            : null,
+      );
+      return;
+    }
+
+    setSelection({ kind: 'platform', id: platformId });
+
+    // If platform belongs to a non-zero LineNode, move all platforms of that LineNode together (e.g. Spanish 3-platform or Double-Side 2-platform) unless Alt is held!
+    let moveIds: EntityId[] = [platformId];
+    if (!e.altKey && p.lineNodeId !== UNBOUND_ID) {
+      moveIds = Object.values(project.platforms)
+        .filter((other) => other.lineNodeId === p.lineNodeId)
+        .map((other) => other.id);
+    }
+
+    const g = clientToGrid(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'platforms', platformIds: moveIds, lastGrid: g, moved: false });
+  };
+
+  const handlePairPointerDown = (
+    e: React.PointerEvent,
+    pairId: EntityId,
+    platformId: EntityId,
+  ) => {
+    if (tool !== 'select' || e.button !== 0 || spaceDownRef.current) return;
+    e.stopPropagation();
+
+    // Alt-click inspects the individual half platform; normal click selects the CrossPlatformPair
+    if (e.altKey) {
+      setSelection({ kind: 'platform', id: platformId });
+    } else {
+      setSelection({ kind: 'pair', id: pairId });
+    }
+
+    const pair = project.crossPlatformPairs[pairId];
+    if (!pair) return;
+
+    const g = clientToGrid(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setDrag({
+      kind: 'platforms',
+      platformIds: [pair.platformAId, pair.platformBId],
+      lastGrid: g,
+      moved: false,
+    });
+  };
+
+  const handleNodePointerDown = (e: React.PointerEvent, nodeId: EntityId) => {
+    if (e.button !== 0 || spaceDownRef.current) return;
+    if (tool === 'draw_track' || tool === 'facility') return; // let canvas handle drawing/facility click
+    e.stopPropagation();
+    setSelection({ kind: 'node', id: nodeId });
+    const node = project.trackNodes[nodeId];
+    if (!node || node.kind === 'port') return;
+    const g = clientToGrid(e.clientX, e.clientY);
+    svgRef.current?.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'node', nodeId, lastGrid: g, moved: false });
+  };
+
+  // Compute live preview paths for track drawing
+  const previewTrackPaths = useMemo(() => {
+    if (drag?.kind !== 'draw_track') return [];
+    const { startGrid, currGrid } = drag;
+    if (startGrid.x === currGrid.x && startGrid.y === currGrid.y) return [];
+
+    const buildOne = (a: GridVec, b: GridVec) => {
+      const pts = computeOctilinearGridPoints(a, b, routingBias);
+      const pxPts: Point2D[] = pts.map((p) => ({
+        x: p.x * gridCellPx,
+        y: p.y * gridCellPx,
+      }));
+      return {
+        d: buildRoundedPolylinePath(pxPts, cornerRadiusPx),
+        pts,
+      };
+    };
+
+    if (trackDrawMode === 'single') {
+      return [buildOne(startGrid, currGrid)];
+    }
+
+    const angle = vectorToOrientation(
+      currGrid.x - startGrid.x,
+      currGrid.y - startGrid.y,
+    );
+    const { n } = getOrientationVectors(angle);
+    return [
+      buildOne(
+        { x: startGrid.x - n.x, y: startGrid.y - n.y },
+        { x: currGrid.x - n.x, y: currGrid.y - n.y },
+      ),
+      buildOne(
+        { x: startGrid.x + n.x, y: startGrid.y + n.y },
+        { x: currGrid.x + n.x, y: currGrid.y + n.y },
+      ),
+    ];
+  }, [drag, routingBias, trackDrawMode, gridCellPx, cornerRadiusPx]);
+
+  const portalNodes = useMemo(
+    () => Object.values(project.trackNodes).filter((n) => n.kind === 'portal'),
+    [project.trackNodes],
+  );
+  const bufferNodes = useMemo(
+    () => Object.values(project.trackNodes).filter((n) => n.kind === 'buffer'),
+    [project.trackNodes],
+  );
+  const editorHandleNodes = useMemo(
+    () =>
+      Object.values(project.trackNodes).filter(
+        (n) =>
+          n.kind === 'virtual' ||
+          n.kind === 'turnout' ||
+          n.kind === 'endpoint' ||
+          (tool === 'draw_track' && n.kind === 'port'),
+      ),
+    [project.trackNodes, tool],
+  );
+
+  const cursorStyle =
+    tool === 'pan' || drag?.kind === 'pan'
+      ? 'grab'
+      : tool === 'draw_track' || tool === 'place_station' || tool === 'facility'
+        ? 'crosshair'
+        : 'default';
+
+  const linesList = Object.values(project.lines);
+
+  return (
+    <div className="relative flex-1 h-full overflow-hidden bg-white canvas-grid-cursor">
+      <svg
+        ref={svgRef}
+        className="w-full h-full block"
+        style={{ cursor: cursorStyle }}
+        onWheel={handleWheel}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+      >
+        <defs>
+          <pattern
+            id="minor-grid"
+            width={gridCellPx}
+            height={gridCellPx}
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d={`M ${gridCellPx} 0 L 0 0 0 ${gridCellPx}`}
+              fill="none"
+              stroke="#eef2f7"
+              strokeWidth={0.8}
+            />
+          </pattern>
+          <pattern
+            id="major-grid"
+            width={gridCellPx * 5}
+            height={gridCellPx * 5}
+            patternUnits="userSpaceOnUse"
+          >
+            <rect width={gridCellPx * 5} height={gridCellPx * 5} fill="url(#minor-grid)" />
+            <path
+              d={`M ${gridCellPx * 5} 0 L 0 0 0 ${gridCellPx * 5}`}
+              fill="none"
+              stroke="#dde4ee"
+              strokeWidth={1}
+            />
+          </pattern>
+        </defs>
+
+        <g
+          data-viewport-transform="true"
+          transform={`translate(${viewport.panX}, ${viewport.panY}) scale(${viewport.zoom})`}
+        >
+          {/* Layer 0: Editor Grid (stripped on export) */}
+          {showGrid && (
+            <rect
+              data-editor-only="true"
+              x={-10000}
+              y={-10000}
+              width={20000}
+              height={20000}
+              fill="url(#major-grid)"
+              style={{ pointerEvents: 'none' }}
+            />
+          )}
+
+          {/* Exportable Content Root */}
+          <g data-export-content="true">
+            {/* Layer 1: Station Hub Frames */}
+            <g data-layer="hub-frames">
+              {Object.values(project.stations).map((st) => {
+                if (!st.hubFrame?.enabled) return null;
+                const bounds = getStationGridBounds(project, st.id);
+                if (!bounds) return null;
+                const pad = st.hubFrame.paddingGrids ?? 2;
+                const x = (bounds.minX - pad) * gridCellPx;
+                const y = (bounds.minY - pad) * gridCellPx;
+                const w = (bounds.maxX - bounds.minX + pad * 2) * gridCellPx;
+                const h = (bounds.maxY - bounds.minY + pad * 2) * gridCellPx;
+                const isSel = selection?.kind === 'station' && selection.id === st.id;
+                return (
+                  <g
+                    key={st.id}
+                    onPointerDown={(e) => {
+                      if (tool !== 'select') return;
+                      e.stopPropagation();
+                      setSelection({ kind: 'station', id: st.id });
+                    }}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <rect
+                      x={x}
+                      y={y}
+                      width={w}
+                      height={h}
+                      rx={10}
+                      fill="#f8fafc"
+                      fillOpacity={0.75}
+                      stroke={isSel ? '#2563eb' : '#94a3b8'}
+                      strokeWidth={isSel ? 2 : 1.4}
+                      strokeDasharray="6 4"
+                    />
+                    {st.hubFrame.title && (
+                      <text
+                        x={x + 10}
+                        y={y - 6}
+                        fontSize={11}
+                        fontWeight={600}
+                        fill="#475569"
+                      >
+                        {st.hubFrame.title}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* Layer 2: TrackChains sorted by elevation ascending (with Grade-Separation Halo!) */}
+            <g data-layer="tracks">
+              {chains.map((chain) => {
+                const pts: Point2D[] = [];
+                for (const nid of chain.nodeIds) {
+                  const n = project.trackNodes[nid];
+                  if (n) pts.push({ x: n.x * gridCellPx, y: n.y * gridCellPx });
+                }
+                if (pts.length < 2) return null;
+                const d = buildRoundedPolylinePath(pts, cornerRadiusPx);
+                const isChainSelected = chain.edgeIds.some((eid) =>
+                  selectedEdgeIdSet.has(eid),
+                );
+                const dash = dashForStyle(chain.style);
+
+                return (
+                  <g key={chain.id}>
+                    {/* Grade-separation white Halo masking lower-elevation tracks cleanly */}
+                    {chain.crossingMode !== 'at_grade' && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth={8.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
+                    {/* Selection glow */}
+                    {isChainSelected && (
+                      <path
+                        data-editor-only="true"
+                        d={d}
+                        fill="none"
+                        stroke="#3b82f6"
+                        strokeOpacity={0.35}
+                        strokeWidth={9}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
+                    {/* Main colored rail stroke */}
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={chain.color}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeDasharray={dash}
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    {/* Per-edge hit targets so single-click selects edge & double-click selects full TrackChain */}
+                    {chain.edgeIds.map((eid) => {
+                      const e = project.trackEdges[eid];
+                      if (!e) return null;
+                      const sn = project.trackNodes[e.sourceNodeId];
+                      const tn = project.trackNodes[e.targetNodeId];
+                      if (!sn || !tn) return null;
+                      return (
+                        <line
+                          key={eid}
+                          data-editor-only="true"
+                          x1={sn.x * gridCellPx}
+                          y1={sn.y * gridCellPx}
+                          x2={tn.x * gridCellPx}
+                          y2={tn.y * gridCellPx}
+                          stroke="transparent"
+                          strokeWidth={11}
+                          style={{
+                            cursor: tool === 'select' ? 'pointer' : 'inherit',
+                          }}
+                          onPointerDown={(ev) => {
+                            if (tool !== 'select' || ev.button !== 0 || spaceDownRef.current)
+                              return;
+                            ev.stopPropagation();
+                            setSelection({ kind: 'edge', id: eid });
+                          }}
+                          onDoubleClick={(ev) => {
+                            if (tool !== 'select') return;
+                            ev.stopPropagation();
+                            selectTrackChain(eid);
+                          }}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* Layer 3: Platforms & CrossPlatformPairs sorted by zLayer ascending */}
+            <g data-layer="platforms">
+              {renderPlatforms.map((item) => {
+                if (item.kind === 'single') {
+                  const p = project.platforms[item.id];
+                  if (!p) return null;
+                  const isSel =
+                    (selection?.kind === 'platform' && selection.id === p.id) ||
+                    (selection?.kind === 'multi_platforms' &&
+                      selection.ids.includes(p.id));
+                  return (
+                    <StandalonePlatformSvg
+                      key={`p-${p.id}`}
+                      project={project}
+                      platform={p}
+                      isSelected={isSel}
+                      onPointerDown={handlePlatformPointerDown}
+                    />
+                  );
+                }
+
+                const pair = project.crossPlatformPairs[item.id];
+                if (!pair) return null;
+                const isPairSel =
+                  selection?.kind === 'pair' && selection.id === pair.id;
+                const selPlatId =
+                  selection?.kind === 'platform' ? selection.id : null;
+                return (
+                  <CrossPlatformSvg
+                    key={`pair-${pair.id}`}
+                    project={project}
+                    pair={pair}
+                    isSelected={isPairSel}
+                    selectedPlatformId={selPlatId}
+                    onPointerDownPair={handlePairPointerDown}
+                  />
+                );
+              })}
+            </g>
+
+            {/* Layer 4: Portal Brackets `(` / `)` & Buffer Stops */}
+            <g data-layer="symbols">
+              {portalNodes.map((n) => (
+                <PortalBracketSvg
+                  key={`portal-${n.id}`}
+                  node={n}
+                  gridCellPx={gridCellPx}
+                  isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  onPointerDown={handleNodePointerDown}
+                />
+              ))}
+              {bufferNodes.map((n) => (
+                <BufferStopSvg
+                  key={`buf-${n.id}`}
+                  project={project}
+                  node={n}
+                  isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  onPointerDown={handleNodePointerDown}
+                />
+              ))}
+            </g>
+
+            {/* Layer 5: Station Names & Descriptive Stack/Transfer Notes */}
+            <g data-layer="labels">
+              {Object.values(project.stations).map((st) => {
+                const bounds = getStationGridBounds(project, st.id);
+                if (!bounds) return null;
+                const lx = (bounds.cx + st.labelOffset.x) * gridCellPx;
+                const ly = (bounds.cy + st.labelOffset.y) * gridCellPx;
+                const isSel = selection?.kind === 'station' && selection.id === st.id;
+
+                return (
+                  <g
+                    key={`label-${st.id}`}
+                    onPointerDown={(e) => {
+                      if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
+                        return;
+                      e.stopPropagation();
+                      setSelection({ kind: 'station', id: st.id });
+                    }}
+                    style={{ cursor: tool === 'select' ? 'pointer' : 'inherit' }}
+                  >
+                    <text
+                      x={lx}
+                      y={ly}
+                      textAnchor="middle"
+                      fontSize={13}
+                      fontWeight={700}
+                      fill={isSel ? '#2563eb' : '#0f172a'}
+                      stroke="#ffffff"
+                      strokeWidth={3.5}
+                      paintOrder="stroke"
+                    >
+                      {st.name}
+                    </text>
+                    {st.subName && (
+                      <text
+                        x={lx}
+                        y={ly + 13}
+                        textAnchor="middle"
+                        fontSize={9.5}
+                        fill="#64748b"
+                        stroke="#ffffff"
+                        strokeWidth={2.5}
+                        paintOrder="stroke"
+                      >
+                        {st.subName}
+                      </text>
+                    )}
+                    {st.notes.map((note) => (
+                      <text
+                        key={note.id}
+                        x={(bounds.cx + note.offset.x) * gridCellPx}
+                        y={(bounds.cy + note.offset.y) * gridCellPx}
+                        textAnchor="middle"
+                        fontSize={10}
+                        fill="#475569"
+                        stroke="#ffffff"
+                        strokeWidth={3}
+                        paintOrder="stroke"
+                      >
+                        {note.text}
+                      </text>
+                    ))}
+                  </g>
+                );
+              })}
+            </g>
+          </g>
+
+          {/* Layer 6: Editor-Only Virtual Node / Turnout Handles & Live Previews */}
+          <g data-editor-only="true">
+            {showVirtualNodes &&
+              editorHandleNodes.map((n) => {
+                const isSel = selection?.kind === 'node' && selection.id === n.id;
+                const px = n.x * gridCellPx;
+                const py = n.y * gridCellPx;
+                const isTurnout = n.kind === 'turnout';
+                const isPort = n.kind === 'port';
+                return (
+                  <g
+                    key={`handle-${n.id}`}
+                    transform={`translate(${px}, ${py})`}
+                    onPointerDown={(e) => handleNodePointerDown(e, n.id)}
+                    style={{ cursor: isPort ? 'crosshair' : 'move' }}
+                  >
+                    {isTurnout ? (
+                      <rect
+                        x={-4}
+                        y={-4}
+                        width={8}
+                        height={8}
+                        transform="rotate(45)"
+                        fill={isSel ? '#2563eb' : '#ffffff'}
+                        stroke={isSel ? '#1d4ed8' : '#0f172a'}
+                        strokeWidth={1.6}
+                      />
+                    ) : (
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={isPort ? 3.5 : isSel ? 5 : 3.5}
+                        fill={
+                          isSel
+                            ? '#2563eb'
+                            : isPort
+                              ? '#10b981'
+                              : '#ffffff'
+                        }
+                        stroke={isPort ? '#047857' : '#3b82f6'}
+                        strokeWidth={1.5}
+                      />
+                    )}
+                    <circle cx={0} cy={0} r={8} fill="transparent" />
+                  </g>
+                );
+              })}
+
+            {/* Live track drawing preview */}
+            {previewTrackPaths.map((seg, idx) => (
+              <g key={idx} style={{ pointerEvents: 'none' }}>
+                <path
+                  d={seg.d}
+                  fill="none"
+                  stroke={activeColor}
+                  strokeWidth={3.2}
+                  strokeOpacity={0.65}
+                  strokeDasharray="6 3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {seg.pts.map((pt, i) => (
+                  <circle
+                    key={i}
+                    cx={pt.x * gridCellPx}
+                    cy={pt.y * gridCellPx}
+                    r={3.5}
+                    fill="#ffffff"
+                    stroke={activeColor}
+                    strokeWidth={1.8}
+                  />
+                ))}
+              </g>
+            ))}
+
+            {/* Ghost preview when placing a station */}
+            {tool === 'place_station' && cursorGrid && (
+              <g
+                transform={`translate(${cursorGrid.x * gridCellPx}, ${cursorGrid.y * gridCellPx}) rotate(${placeOrientation})`}
+                style={{ pointerEvents: 'none' }}
+              >
+                <rect
+                  x={(-activeCarCount * project.settings.gridsPerCar * gridCellPx) / 2}
+                  y={(-project.settings.islandRenderThickness * gridCellPx) / 2}
+                  width={activeCarCount * project.settings.gridsPerCar * gridCellPx}
+                  height={project.settings.islandRenderThickness * gridCellPx}
+                  rx={4}
+                  fill={activeColor}
+                  fillOpacity={0.18}
+                  stroke={activeColor}
+                  strokeWidth={1.6}
+                  strokeDasharray="4 3"
+                />
+                <circle cx={0} cy={0} r={3} fill={activeColor} />
+                <text
+                  x={0}
+                  y={-project.settings.islandRenderThickness * gridCellPx * 0.75}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fill="#334155"
+                  fontWeight={600}
+                >
+                  {stationPreset} ({cursorGrid.x}, {cursorGrid.y})
+                </text>
+              </g>
+            )}
+
+            {/* Cursor integer-grid crosshair for draw_track / facility */}
+            {(tool === 'draw_track' || tool === 'facility') && cursorGrid && (
+              <circle
+                cx={cursorGrid.x * gridCellPx}
+                cy={cursorGrid.y * gridCellPx}
+                r={4.5}
+                fill="none"
+                stroke="#2563eb"
+                strokeWidth={1.6}
+                style={{ pointerEvents: 'none' }}
+              />
+            )}
+          </g>
+        </g>
+      </svg>
+
+      {/* Floating Legend Card (toggleable) */}
+      {showLegend && (
+        <div className="absolute bottom-9 right-3 bg-white/95 backdrop-blur border border-slate-200 shadow-sm rounded-lg p-3 text-xs max-w-[270px] pointer-events-auto">
+          <div className="font-semibold text-slate-800 mb-1.5 flex items-center justify-between">
+            <span>{project.title} · 图例</span>
+            <span className="text-[10px] font-normal text-slate-400">
+              1节 = {project.settings.gridsPerCar}格
+            </span>
+          </div>
+          {linesList.length > 0 && (
+            <div className="space-y-1 mb-2">
+              {linesList.map((ln) => (
+                <div key={ln.id} className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="inline-block w-3.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: ln.color }}
+                    />
+                    <span className="truncate text-slate-700 font-medium">
+                      #{ln.id} {ln.name}
+                    </span>
+                  </div>
+                  <span className="text-slate-500 shrink-0">
+                    {ln.carCount}节
+                    {ln.meta?.trainTypeLabel ? ` (${ln.meta.trainTypeLabel})` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-500">
+            <div>
+              <span className="font-mono font-bold text-slate-800">( === )</span> 括号内为地上段，括号外为地下段
+            </div>
+            <div>编号/箭头居中：该侧站台仅下客 · X：备用/停用</div>
+            <div>半透明/全透明错位：上下叠落站台示意</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

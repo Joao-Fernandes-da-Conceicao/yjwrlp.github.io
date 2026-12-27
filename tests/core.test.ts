@@ -16,6 +16,7 @@ import {
 } from '../src/core/topology/analysis';
 import {
   connectGridPointsOctilinear,
+  deleteLineNode,
   deletePlatform,
   insertCrossoverAtGrid,
   mergeVirtualNode,
@@ -212,6 +213,53 @@ describe('Core integer-grid platform & track model', () => {
     for (const node of Object.values(demo.trackNodes)) {
       expect(Number.isInteger(node.x)).toBe(true);
       expect(Number.isInteger(node.y)).toBe(true);
+    }
+  });
+
+  it('deletes a LineNode cleanly (soft-unbinds platforms to 0 by default, or cascades platforms)', () => {
+    const project = createEmptyProject();
+    const lineId = allocId(project);
+    project.lines[lineId] = {
+      id: lineId,
+      name: '1号线',
+      color: '#e5a100',
+      textColor: 'black',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+
+    const res = placeStationTemplate(project, {
+      preset: 'double_side',
+      x: 15,
+      y: 15,
+      lineId,
+    });
+    const lnId = res.lineNodeIds[0];
+    expect(project.lineNodes[lnId]).toBeDefined();
+
+    // Soft delete: LineNode removed, member platforms preserved & unbound to 0 with color/textColor intact
+    deleteLineNode(project, lnId, false);
+    expect(project.lineNodes[lnId]).toBeUndefined();
+    for (const pid of res.platformIds) {
+      const p = project.platforms[pid];
+      expect(p).toBeDefined();
+      expect(p.lineNodeId).toBe(UNBOUND_ID);
+      expect(p.color).toBe('#e5a100');
+      expect(p.textColor).toBe('black');
+    }
+
+    // Cascade delete: removes LineNode and all its platforms
+    const res2 = placeStationTemplate(project, {
+      preset: 'spanish',
+      x: 35,
+      y: 15,
+      lineId,
+    });
+    const ln2Id = res2.lineNodeIds[0];
+    deleteLineNode(project, ln2Id, true);
+    expect(project.lineNodes[ln2Id]).toBeUndefined();
+    for (const pid of res2.platformIds) {
+      expect(project.platforms[pid]).toBeUndefined();
     }
   });
 });

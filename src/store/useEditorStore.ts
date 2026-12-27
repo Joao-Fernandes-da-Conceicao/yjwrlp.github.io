@@ -36,6 +36,7 @@ import {
   connectDoubleTrackParallel,
   connectGridPointsOctilinear,
   deleteLine,
+  deleteLineNode,
   deletePlatform,
   deleteTrackEdge,
   ensureTrackNodeAtGrid,
@@ -83,6 +84,7 @@ export type SelectionTarget =
   | { kind: 'pair'; id: EntityId }
   | { kind: 'edge'; id: EntityId; chainEdgeIds?: EntityId[] }
   | { kind: 'node'; id: EntityId }
+  | { kind: 'lineNode'; id: EntityId }
   | { kind: 'station'; id: EntityId }
   | { kind: 'multi_platforms'; ids: EntityId[] };
 
@@ -269,6 +271,7 @@ interface EditorStore {
     patch: Partial<Pick<LineNodeEntity, 'lineId' | 'stationId'>>,
   ) => void;
   createLineNodeForPlatform: (platformId: EntityId, lineId?: SoftRefId, stationId?: SoftRefId) => void;
+  removeLineNode: (lineNodeId: EntityId, cascadePlatforms?: boolean) => void;
 
   updateStation: (
     stationId: EntityId,
@@ -853,6 +856,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             for (const e of incident) deleteTrackEdge(draft, e.id);
             delete draft.trackNodes[sel.id];
           }
+        } else if (sel.kind === 'lineNode') {
+          deleteLineNode(draft, sel.id, false);
         } else if (sel.kind === 'station') {
           // Soft-unbind all LineNodes from this station, then remove Station wrapper
           for (const ln of Object.values(draft.lineNodes)) {
@@ -1067,6 +1072,21 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         draft.lineNodes[lnId] = { id: lnId, lineId, stationId };
         p.lineNodeId = lnId;
         syncAllPlatformPorts(draft);
+      });
+    },
+
+    removeLineNode: (lineNodeId, cascadePlatforms = false) => {
+      mutateWithHistory(set, (draft) => {
+        deleteLineNode(draft, lineNodeId, cascadePlatforms);
+      });
+      const sel = get().selection;
+      if (sel?.kind === 'lineNode' && sel.id === lineNodeId) {
+        set({ selection: null });
+      }
+      set({
+        toastMessage: cascadePlatforms
+          ? `已删除线路节点 #${lineNodeId} 及其下属站台`
+          : `已删除线路节点 #${lineNodeId}（下属站台已软解绑为 lineNodeId=0）`,
       });
     },
 

@@ -26,6 +26,7 @@ import {
   getOrientationVectors,
   getPlatformEffectiveCarCount,
   getPlatformEffectiveColor,
+  getPlatformEffectiveTextColor,
   getPlatformLine,
   isPointStrictlyOnSegment,
   snapInt,
@@ -1076,6 +1077,42 @@ export function deleteTrackEdge(
     }
   }
 
+  syncTrackNodeKinds(project);
+}
+
+/**
+ * Delete a LineNode:
+ * - Default (cascadePlatforms = false): softly unbinds all member platforms back to UNBOUND_ID (0)
+ *   while preserving their current effective color, textColor, and carCount so visuals do not jump.
+ * - Cascade (cascadePlatforms = true): deletes all member platforms (Spanish-track-safe) along with the LineNode.
+ */
+export function deleteLineNode(
+  project: RailLineProject,
+  lineNodeId: EntityId,
+  cascadePlatforms = false,
+): void {
+  const ln = project.lineNodes[lineNodeId];
+  if (!ln) return;
+
+  const members = Object.values(project.platforms).filter(
+    (p) => p.lineNodeId === lineNodeId,
+  );
+
+  if (cascadePlatforms) {
+    for (const p of members) {
+      deletePlatform(project, p.id);
+    }
+  } else {
+    for (const p of members) {
+      p.color = getPlatformEffectiveColor(project, p);
+      p.textColor = getPlatformEffectiveTextColor(project, p);
+      p.carCount = getPlatformEffectiveCarCount(project, p);
+      p.lineNodeId = UNBOUND_ID;
+    }
+  }
+
+  delete project.lineNodes[lineNodeId];
+  syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
 }
 

@@ -47,6 +47,8 @@ export const LeftSidebar: React.FC = () => {
   const createLine = useEditorStore((s) => s.createLine);
   const updateLine = useEditorStore((s) => s.updateLine);
   const removeLine = useEditorStore((s) => s.removeLine);
+  const removeLineNode = useEditorStore((s) => s.removeLineNode);
+  const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
   const clearBindReport = useEditorStore((s) => s.clearBindReport);
@@ -515,18 +517,43 @@ export const LeftSidebar: React.FC = () => {
                           const lnPlats = platforms.filter(
                             (p) => p.lineNodeId === ln.id,
                           );
+                          const isLnSel =
+                            selection?.kind === 'lineNode' && selection.id === ln.id;
                           return (
                             <div key={ln.id} className="space-y-0.5">
-                              <div className="flex items-center gap-1 text-[11px] text-slate-600">
-                                <span
-                                  className="w-2 h-2 rounded-full"
-                                  style={{
-                                    backgroundColor: line?.color ?? '#94a3b8',
+                              <div
+                                className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 ${
+                                  isLnSel
+                                    ? 'bg-blue-100/80 text-blue-800 font-semibold'
+                                    : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <button
+                                  onClick={() =>
+                                    setSelection({ kind: 'lineNode', id: ln.id })
+                                  }
+                                  className="flex items-center gap-1 text-[11px] min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{
+                                      backgroundColor: line?.color ?? '#94a3b8',
+                                    }}
+                                  />
+                                  <span className="truncate">
+                                    节点 #{ln.id} ({line ? line.name : '未绑线 0'})
+                                  </span>
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeLineNode(ln.id, false);
                                   }}
-                                />
-                                <span>
-                                  节点 #{ln.id} ({line ? line.name : '未绑线 0'})
-                                </span>
+                                  className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                                  title="删除此线路节点（下属站台解绑为 0，可撤销）"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
                               </div>
                               <div className="pl-3 space-y-0.5">
                                 {lnPlats.map((p) => (
@@ -560,9 +587,34 @@ export const LeftSidebar: React.FC = () => {
                 </div>
                 {unboundLineNodes.map((ln) => {
                   const lnPlats = platforms.filter((p) => p.lineNodeId === ln.id);
+                  const isLnSel =
+                    selection?.kind === 'lineNode' && selection.id === ln.id;
                   return (
-                    <div key={ln.id} className="text-[11px] text-slate-600">
-                      未归站节点 #{ln.id} (lineId={ln.lineId})
+                    <div key={ln.id} className="text-[11px] text-slate-600 space-y-0.5">
+                      <div
+                        className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 ${
+                          isLnSel
+                            ? 'bg-blue-100/80 text-blue-800 font-semibold'
+                            : 'hover:bg-slate-200/60'
+                        }`}
+                      >
+                        <button
+                          onClick={() => setSelection({ kind: 'lineNode', id: ln.id })}
+                          className="text-left truncate flex-1 cursor-pointer"
+                        >
+                          未归站节点 #{ln.id} (lineId={ln.lineId})
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeLineNode(ln.id, false);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                          title="删除此线路节点（下属站台解绑为 0，可撤销）"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                       <div className="pl-2">
                         {lnPlats.map((p) => (
                           <button

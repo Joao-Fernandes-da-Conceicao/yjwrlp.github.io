@@ -48,6 +48,7 @@ export const RightInspector: React.FC = () => {
   const mergeSelectedVirtualNode = useEditorStore((s) => s.mergeSelectedVirtualNode);
   const updateLineNode = useEditorStore((s) => s.updateLineNode);
   const createLineNodeForPlatform = useEditorStore((s) => s.createLineNodeForPlatform);
+  const removeLineNode = useEditorStore((s) => s.removeLineNode);
   const updateStation = useEditorStore((s) => s.updateStation);
   const addStationNote = useEditorStore((s) => s.addStationNote);
   const removeStationNote = useEditorStore((s) => s.removeStationNote);
@@ -577,44 +578,61 @@ export const RightInspector: React.FC = () => {
                 </label>
 
                 {ln ? (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <label className="block">
-                      <span className="text-slate-500">节点线路 (lineId)</span>
-                      <select
-                        value={ln.lineId}
-                        onChange={(e) =>
-                          updateLineNode(ln.id, { lineId: Number(e.target.value) })
-                        }
-                        className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="block">
+                        <span className="text-slate-500">节点线路 (lineId)</span>
+                        <select
+                          value={ln.lineId}
+                          onChange={(e) =>
+                            updateLineNode(ln.id, { lineId: Number(e.target.value) })
+                          }
+                          className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                        >
+                          <option value={0}>0 (未绑线)</option>
+                          {lines.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              #{l.id} {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-slate-500">所属地铁站</span>
+                        <select
+                          value={ln.stationId}
+                          onChange={(e) =>
+                            updateLineNode(ln.id, {
+                              stationId: Number(e.target.value),
+                            })
+                          }
+                          className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                        >
+                          <option value={0}>0 (未归站)</option>
+                          {stations.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              #{st.id} {st.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={() => setSelection({ kind: 'lineNode', id: ln.id })}
+                        className="py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
                       >
-                        <option value={0}>0 (未绑线)</option>
-                        {lines.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            #{l.id} {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="text-slate-500">所属地铁站</span>
-                      <select
-                        value={ln.stationId}
-                        onChange={(e) =>
-                          updateLineNode(ln.id, {
-                            stationId: Number(e.target.value),
-                          })
-                        }
-                        className="w-full mt-0.5 px-1.5 py-1 border border-slate-200 rounded bg-white"
+                        查看节点 #{ln.id}
+                      </button>
+                      <button
+                        onClick={() => removeLineNode(ln.id, false)}
+                        className="py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                        title="删除该线路节点，下属站台软解绑回 0"
                       >
-                        <option value={0}>0 (未归站)</option>
-                        {stations.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            #{st.id} {st.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
+                        删除节点 #{ln.id}
+                      </button>
+                    </div>
+                  </>
                 ) : (
                   <button
                     onClick={() => createLineNodeForPlatform(p.id)}
@@ -894,6 +912,104 @@ export const RightInspector: React.FC = () => {
                   <span>合并消除此中间节点</span>
                 </button>
               )}
+            </div>
+          );
+        })()}
+
+        {/* LineNode Inspector */}
+        {selection?.kind === 'lineNode' && (() => {
+          const ln = project.lineNodes[selection.id];
+          if (!ln) return null;
+          const memberPlatforms = Object.values(project.platforms).filter(
+            (p) => p.lineNodeId === ln.id,
+          );
+          return (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  线路节点 #{ln.id}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                  {memberPlatforms.length} 个站台
+                </span>
+              </div>
+
+              <label className="block">
+                <span className="text-slate-500">归属线路 (lineId，0 = 未绑线)</span>
+                <select
+                  value={ln.lineId}
+                  onChange={(e) =>
+                    updateLineNode(ln.id, { lineId: Number(e.target.value) })
+                  }
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                >
+                  <option value={0}>0 — 未绑线</option>
+                  {lines.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      #{l.id} {l.name} ({l.carCount}节)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="text-slate-500">归属地铁站 (stationId，0 = 未归站)</span>
+                <select
+                  value={ln.stationId}
+                  onChange={(e) =>
+                    updateLineNode(ln.id, { stationId: Number(e.target.value) })
+                  }
+                  className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded bg-white"
+                >
+                  <option value={0}>0 — 未归站</option>
+                  {stations.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      #{st.id} {st.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="space-y-1">
+                <div className="text-slate-500 font-medium">包含站台</div>
+                {memberPlatforms.length === 0 ? (
+                  <div className="text-slate-400 italic">（空节点，无绑定站台）</div>
+                ) : (
+                  <div className="space-y-1">
+                    {memberPlatforms.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => setSelection({ kind: 'platform', id: p.id })}
+                        className="w-full flex items-center justify-between px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-50 cursor-pointer text-left"
+                      >
+                        <span className="font-medium text-slate-700">
+                          站台 #{p.id} ({p.x}, {p.y})
+                        </span>
+                        <span className="text-[10px] text-blue-600">查看 →</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                <button
+                  onClick={() => removeLineNode(ln.id, false)}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-medium cursor-pointer"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                  <span>仅删除线路节点（站台软解绑回 0）</span>
+                </button>
+                {memberPlatforms.length > 0 && (
+                  <button
+                    onClick={() => removeLineNode(ln.id, true)}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-rose-600 text-white hover:bg-rose-700 font-medium cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>删除节点及下属全部 {memberPlatforms.length} 个站台</span>
+                  </button>
+                )}
+              </div>
             </div>
           );
         })()}

@@ -956,6 +956,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       <span className="truncate text-slate-700 font-medium">
                         #{ln.id} {ln.name}
                       </span>
+                      {ln.subName && (
+                        <span className="truncate text-[10px] text-slate-400">
+                          {ln.subName}
+                        </span>
+                      )}
                     </div>
                     <span className="text-slate-500 shrink-0">
                       {ln.carCount}节

@@ -36,6 +36,7 @@ export function createDemoProject(): RailLineProject {
   project.lines[line1Id] = {
     id: line1Id,
     name: '1号线',
+    subName: 'Line 1',
     color: '#d99600',
     carCount: 6,
     defaultStyle: 'solid',
@@ -46,6 +47,7 @@ export function createDemoProject(): RailLineProject {
   project.lines[line2Id] = {
     id: line2Id,
     name: '2号线',
+    subName: 'Line 2',
     color: '#1d6fd6',
     carCount: 6,
     defaultStyle: 'solid',
@@ -56,6 +58,7 @@ export function createDemoProject(): RailLineProject {
   project.lines[line5Id] = {
     id: line5Id,
     name: '5号线',
+    subName: 'Line 5',
     color: '#c81e1e',
     carCount: 6,
     defaultStyle: 'solid',
@@ -66,6 +69,7 @@ export function createDemoProject(): RailLineProject {
   project.lines[line7CarId] = {
     id: line7CarId,
     name: '7节示范线',
+    subName: '7-Car Demo Line',
     color: '#ea580c',
     carCount: 7,
     defaultStyle: 'solid',

@@ -15,6 +15,7 @@ import { METRO_COLOR_PRESETS } from '../../presets/palettes';
 export const LeftSidebar: React.FC = () => {
   const [tab, setTab] = useState<'lines' | 'hierarchy'>('lines');
   const [newName, setNewName] = useState('');
+  const [newSubName, setNewSubName] = useState('');
   const [newColor, setNewColor] = useState('#15803d');
   const [newCars, setNewCars] = useState(6);
   const [newLabel, setNewLabel] = useState('');
@@ -57,8 +58,15 @@ export const LeftSidebar: React.FC = () => {
 
   const handleAddLine = (e: React.FormEvent) => {
     e.preventDefault();
-    createLine(newName || `新线路`, newColor, newCars, newLabel || undefined);
+    createLine(
+      newName || `新线路`,
+      newColor,
+      newCars,
+      newLabel || undefined,
+      newSubName || undefined,
+    );
     setNewName('');
+    setNewSubName('');
     setNewLabel('');
   };
 
@@ -240,7 +248,7 @@ export const LeftSidebar: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
                           <input
                             type="color"
                             value={ln.color}
@@ -248,18 +256,36 @@ export const LeftSidebar: React.FC = () => {
                             onChange={(e) =>
                               updateLine(ln.id, { color: e.target.value })
                             }
-                            className="w-5 h-5 rounded border border-slate-200 cursor-pointer shrink-0"
+                            className="w-5 h-5 mt-0.5 rounded border border-slate-200 cursor-pointer shrink-0"
                           />
-                          <input
-                            type="text"
-                            value={ln.name}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) =>
-                              updateLine(ln.id, { name: e.target.value })
-                            }
-                            className="font-semibold text-slate-800 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-24 truncate"
-                          />
-                          <span className="text-[10px] text-slate-400">#{ln.id}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={ln.name}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) =>
+                                  updateLine(ln.id, { name: e.target.value })
+                                }
+                                className="font-semibold text-slate-800 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-full truncate"
+                              />
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                #{ln.id}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              placeholder="英文名 / 副标题 (如 Line 1)"
+                              value={ln.subName ?? ''}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                updateLine(ln.id, {
+                                  subName: e.target.value || undefined,
+                                })
+                              }
+                              className="text-[10px] text-slate-500 placeholder:text-slate-300 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-full truncate"
+                            />
+                          </div>
                         </div>
                         <div
                           className="flex items-center gap-1 shrink-0"
@@ -339,6 +365,13 @@ export const LeftSidebar: React.FC = () => {
                   className="flex-1 px-2 py-1 border border-slate-200 rounded bg-white min-w-0"
                 />
               </div>
+              <input
+                type="text"
+                placeholder="英文名 / 副标题 (可选，如 Line 18)"
+                value={newSubName}
+                onChange={(e) => setNewSubName(e.target.value)}
+                className="w-full px-2 py-1 border border-slate-200 rounded bg-white"
+              />
               <div className="flex items-center gap-2">
                 <label className="flex items-center gap-1 text-slate-600">
                   <span>节数</span>
@@ -368,6 +401,7 @@ export const LeftSidebar: React.FC = () => {
                       setNewColor(preset.color);
                       setNewCars(preset.defaultCars);
                       if (!newName) setNewName(preset.name.split(' / ')[0]);
+                      if (!newSubName) setNewSubName(preset.subName);
                       setNewLabel(preset.trainTypeLabel ?? '');
                     }}
                     className="w-4 h-4 rounded-full border border-white shadow-xs cursor-pointer hover:scale-110 transition-transform"

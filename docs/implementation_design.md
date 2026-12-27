@@ -405,6 +405,7 @@ export interface TrackPlatformBinding {
 export interface LineEntity {
   id: EntityId;           // 正整数编号 >= 1
   name: string;
+  subName?: string;       // 可选英文名 / 副标题（与 StationEntity.subName 一致）
   color: string;          // Hex 颜色
   carCount: number;       // 编组节数（如 4, 6, 7, 8, 9），唯一决定站台显示长度（奇偶格均原生支持）
   defaultStyle: TrackStyle;

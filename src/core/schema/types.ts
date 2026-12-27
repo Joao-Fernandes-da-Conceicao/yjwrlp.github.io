@@ -41,6 +41,8 @@ export interface TrackPlatformBinding {
 export interface LineEntity {
   id: EntityId;
   name: string;
+  /** Optional English name / subtitle (e.g. 'Line 1', 'East Rail Line'), matching StationEntity.subName */
+  subName?: string;
   color: string;
   /** Number of cars (e.g. 4, 6, 7, 8, 9) — solely drives platform display length */
   carCount: number;

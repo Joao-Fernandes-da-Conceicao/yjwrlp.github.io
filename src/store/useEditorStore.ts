@@ -195,7 +195,13 @@ interface EditorStore {
   deleteSelection: () => void;
 
   // Entity mutations
-  createLine: (name: string, color: string, carCount: number, trainTypeLabel?: string) => EntityId;
+  createLine: (
+    name: string,
+    color: string,
+    carCount: number,
+    trainTypeLabel?: string,
+    subName?: string,
+  ) => EntityId;
   updateLine: (lineId: EntityId, patch: Partial<Omit<LineEntity, 'id'>>) => void;
   removeLine: (lineId: EntityId) => void;
 
@@ -849,13 +855,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       set({ selection: null });
     },
 
-    createLine: (name, color, carCount, trainTypeLabel) => {
+    createLine: (name, color, carCount, trainTypeLabel, subName) => {
       let newId: EntityId = 0;
       mutateWithHistory(set, (draft) => {
         newId = allocId(draft);
         draft.lines[newId] = {
           id: newId,
           name: name.trim() || `线路 ${newId}`,
+          subName: subName?.trim() || undefined,
           color,
           carCount: Math.max(1, Math.min(24, Math.round(carCount))),
           defaultStyle: 'solid',

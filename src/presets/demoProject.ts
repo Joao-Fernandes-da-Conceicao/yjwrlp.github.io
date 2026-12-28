@@ -250,7 +250,6 @@ export function createDemoProject(): RailLineProject {
     project.stations[stackedTop.stationId].labelOffset = { x: 0, y: -4.2 };
     project.stations[stackedTop.stationId].hubFrame = {
       enabled: true,
-      title: '叠落换乘枢纽',
       paddingGrids: 3.5,
     };
     project.stations[stackedTop.stationId].notes.push({

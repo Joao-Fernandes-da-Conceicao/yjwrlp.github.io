@@ -1930,7 +1930,6 @@ export const RightInspector: React.FC = () => {
                     updateStation(st.id, {
                       hubFrame: {
                         enabled: e.target.checked,
-                        title: st.hubFrame?.title ?? `${st.name}枢纽`,
                         paddingGrids: st.hubFrame?.paddingGrids ?? 2,
                       },
                     })

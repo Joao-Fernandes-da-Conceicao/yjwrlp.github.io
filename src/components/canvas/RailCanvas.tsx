@@ -172,7 +172,6 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const distanceFontSize = project.settings.distanceFontSize ?? 12;
   const subNameFontSize = Math.max(9, Math.round(stationFontSize * 0.72 * 10) / 10);
   const noteFontSize = Math.max(10, Math.round(stationFontSize * 0.78 * 10) / 10);
-  const hubTitleFontSize = Math.max(10, Math.round(stationFontSize * 0.85 * 10) / 10);
 
   const clientToWorld = (clientX: number, clientY: number): Point2D => {
     const svg = svgRef.current;
@@ -813,17 +812,6 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       strokeWidth={isSel ? 2 : 1.4}
                       strokeDasharray="6 4"
                     />
-                    {st.hubFrame.title && (
-                      <text
-                        x={x + 10}
-                        y={y - 6}
-                        fontSize={hubTitleFontSize}
-                        fontWeight={600}
-                        fill="#475569"
-                      >
-                        {st.hubFrame.title}
-                      </text>
-                    )}
                   </g>
                 );
               })}

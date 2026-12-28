@@ -1024,6 +1024,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       mutateWithHistory(set, (draft) => {
         newId = allocId(draft);
         const isDist = s.annotationKindBrush === 'distance';
+        const activeLine =
+          s.activeLineId !== UNBOUND_ID ? draft.lines[s.activeLineId] : null;
         draft.annotations[newId] = {
           id: newId,
           kind: s.annotationKindBrush,
@@ -1031,8 +1033,10 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           x: snapInt(gx),
           y: snapInt(gy),
           angle: s.annotationAngleBrush,
-          lineId: UNBOUND_ID,
-          color: isDist ? '#475569' : '#334155',
+          lineId: isDist ? s.activeLineId : UNBOUND_ID,
+          color: isDist
+            ? (activeLine ? activeLine.color : s.activeColor)
+            : '#334155',
         };
       });
       set({

@@ -1552,6 +1552,12 @@ export function deleteLine(project: RailLineProject, lineId: EntityId): void {
       edge.color = line.color;
     }
   }
+  for (const ann of Object.values(project.annotations)) {
+    if (ann.lineId === lineId) {
+      ann.lineId = UNBOUND_ID;
+      ann.color = line.color;
+    }
+  }
   for (const p of Object.values(project.platforms)) {
     const pLine = getPlatformLine(project, p);
     if (!pLine && p.lineNodeId !== UNBOUND_ID) {

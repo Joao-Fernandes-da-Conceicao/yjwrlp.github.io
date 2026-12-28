@@ -4,6 +4,8 @@ import {
   Layers,
   Link2,
   LocateFixed,
+  Pin,
+  PinOff,
   Plus,
   Route,
   Search,
@@ -61,6 +63,9 @@ export const LeftSidebar: React.FC = () => {
   const removeLineNode = useEditorStore((s) => s.removeLineNode);
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const leftSidebarPinned = useEditorStore((s) => s.leftSidebarPinned);
+  const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
+  const toggleLeftSidebarPinned = useEditorStore((s) => s.toggleLeftSidebarPinned);
   const viewport = useEditorStore((s) => s.viewport);
   const setViewport = useEditorStore((s) => s.setViewport);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
@@ -152,7 +157,9 @@ export const LeftSidebar: React.FC = () => {
   const focusGridPoint = (gx: number, gy: number) => {
     const px = gx * project.settings.gridCellPx;
     const py = gy * project.settings.gridCellPx;
-    const canvasW = Math.max(400, window.innerWidth - 592);
+    const deductedW =
+      (leftSidebarPinned ? 288 : 0) + (rightSidebarPinned ? 304 : 0);
+    const canvasW = Math.max(400, window.innerWidth - deductedW);
     const canvasH = Math.max(300, window.innerHeight - 100);
     setViewport({
       panX: canvasW / 2 - px * viewport.zoom,
@@ -177,30 +184,48 @@ export const LeftSidebar: React.FC = () => {
   };
 
   return (
-    <aside className="w-72 shrink-0 bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden text-xs">
-      {/* Tabs */}
-      <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
+    <aside className="w-full bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden text-xs">
+      {/* Tabs + Pin/Auto-Hide Toggle */}
+      <div className="flex items-stretch border-b border-slate-200 bg-slate-50">
+        <div className="grid grid-cols-2 flex-1">
+          <button
+            onClick={() => setTab('lines')}
+            className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
+              tab === 'lines'
+                ? 'border-blue-600 text-blue-700 bg-white'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Route className="w-3.5 h-3.5" />
+            <span>线路与画笔</span>
+          </button>
+          <button
+            onClick={() => setTab('hierarchy')}
+            className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
+              tab === 'hierarchy'
+                ? 'border-blue-600 text-blue-700 bg-white'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>四层大纲</span>
+          </button>
+        </div>
         <button
-          onClick={() => setTab('lines')}
-          className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
-            tab === 'lines'
-              ? 'border-blue-600 text-blue-700 bg-white'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+          type="button"
+          onClick={toggleLeftSidebarPinned}
+          className={`px-2 flex items-center justify-center border-l border-slate-200 cursor-pointer transition-colors ${
+            leftSidebarPinned
+              ? 'text-blue-600 bg-blue-50/50 hover:bg-blue-100/70'
+              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
           }`}
+          title={leftSidebarPinned ? '取消固定左栏（切换为自动隐藏）' : '固定常显左栏'}
         >
-          <Route className="w-3.5 h-3.5" />
-          <span>线路与画笔</span>
-        </button>
-        <button
-          onClick={() => setTab('hierarchy')}
-          className={`flex items-center justify-center gap-1.5 py-2 font-medium cursor-pointer border-b-2 ${
-            tab === 'hierarchy'
-              ? 'border-blue-600 text-blue-700 bg-white'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>四层大纲</span>
+          {leftSidebarPinned ? (
+            <Pin className="w-3.5 h-3.5" />
+          ) : (
+            <PinOff className="w-3.5 h-3.5" />
+          )}
         </button>
       </div>
 

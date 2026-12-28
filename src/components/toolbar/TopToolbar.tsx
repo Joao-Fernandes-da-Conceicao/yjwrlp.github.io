@@ -14,6 +14,8 @@ import {
   Link2,
   Loader2,
   MousePointer2,
+  PanelLeft,
+  PanelRight,
   PlusSquare,
   Redo2,
   RotateCcw,
@@ -88,6 +90,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
   const showDistances = useEditorStore((s) => s.showDistances);
+  const leftSidebarPinned = useEditorStore((s) => s.leftSidebarPinned);
+  const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
   const saveStatus = useEditorStore((s) => s.saveStatus);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const saveSlotsCount = useEditorStore((s) => s.saveSlots.length);
@@ -113,6 +117,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const toggleGrid = useEditorStore((s) => s.toggleGrid);
   const toggleVirtualNodes = useEditorStore((s) => s.toggleVirtualNodes);
   const toggleLegend = useEditorStore((s) => s.toggleLegend);
+  const toggleLeftSidebarPinned = useEditorStore((s) => s.toggleLeftSidebarPinned);
+  const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
   const loadProject = useEditorStore((s) => s.loadProject);
   const setSaveModalOpen = useEditorStore((s) => s.setSaveModalOpen);
@@ -317,6 +323,20 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
             title={showLegend ? '图例已固定常显（点击切回自动隐藏）' : '图例当前自动隐藏（点击固定常显）'}
           >
             <BookOpen className="w-4 h-4" />
+          </button>
+          <button
+            onClick={toggleLeftSidebarPinned}
+            className={`p-1.5 rounded cursor-pointer ${leftSidebarPinned ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title={leftSidebarPinned ? '左栏已固定常显（点击切为自动隐藏）' : '左栏当前自动隐藏（点击固定常显）'}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={toggleRightSidebarPinned}
+            className={`p-1.5 rounded cursor-pointer ${rightSidebarPinned ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            title={rightSidebarPinned ? '右栏属性已固定常显（点击切为自动隐藏）' : '右栏属性当前自动隐藏（点击固定常显）'}
+          >
+            <PanelRight className="w-4 h-4" />
           </button>
 
           <div className="h-5 w-px bg-slate-200 mx-0.5" />

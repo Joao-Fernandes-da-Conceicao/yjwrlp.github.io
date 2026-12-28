@@ -4,6 +4,7 @@ import { LeftSidebar } from './components/sidebar/LeftSidebar';
 import { RightInspector } from './components/inspector/RightInspector';
 import { RailCanvas } from './components/canvas/RailCanvas';
 import { SaveManagerModal } from './components/dialogs/SaveManagerModal';
+import { SidebarDrawer } from './components/layout/SidebarDrawer';
 import { useEditorStore } from './store/useEditorStore';
 import { UNBOUND_ID } from './core/schema/types';
 import { parseProjectFromFileContent } from './core/storage/saveSystem';
@@ -21,6 +22,10 @@ export const App: React.FC = () => {
   const saveStatus = useEditorStore((s) => s.saveStatus);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const toastMessage = useEditorStore((s) => s.toastMessage);
+  const leftSidebarPinned = useEditorStore((s) => s.leftSidebarPinned);
+  const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
+  const toggleLeftSidebarPinned = useEditorStore((s) => s.toggleLeftSidebarPinned);
+  const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
 
   const setTool = useEditorStore((s) => s.setTool);
   const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
@@ -190,9 +195,27 @@ export const App: React.FC = () => {
       <TopToolbar svgRef={svgRef} />
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
-        <LeftSidebar />
+        <SidebarDrawer
+          side="left"
+          pinned={leftSidebarPinned}
+          onTogglePin={toggleLeftSidebarPinned}
+          handleLabel="线路/大纲"
+          widthClass="w-72"
+        >
+          <LeftSidebar />
+        </SidebarDrawer>
+
         <RailCanvas svgRef={svgRef} />
-        <RightInspector />
+
+        <SidebarDrawer
+          side="right"
+          pinned={rightSidebarPinned}
+          onTogglePin={toggleRightSidebarPinned}
+          handleLabel="属性检查器"
+          widthClass="w-76"
+        >
+          <RightInspector />
+        </SidebarDrawer>
 
         {/* Toast Notification */}
         {toastMessage && (

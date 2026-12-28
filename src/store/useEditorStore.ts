@@ -158,6 +158,8 @@ interface EditorStore {
   showVirtualNodes: boolean;
   showLegend: boolean;
   showDistances: boolean;
+  leftSidebarPinned: boolean;
+  rightSidebarPinned: boolean;
   cursorGrid: GridVec | null;
 
   lastBindReport: AutoBindReport | null;
@@ -205,6 +207,8 @@ interface EditorStore {
   toggleGrid: () => void;
   toggleVirtualNodes: () => void;
   toggleLegend: () => void;
+  toggleLeftSidebarPinned: () => void;
+  toggleRightSidebarPinned: () => void;
   setCursorGrid: (g: GridVec | null) => void;
   showToast: (msg: string | null) => void;
   clearBindReport: () => void;
@@ -439,8 +443,48 @@ function mutateWithHistory(
   });
 }
 
+const UI_PREFS_KEY = 'yjw_rlp_ui_prefs_v1';
+
+function readUiPrefs(): {
+  leftSidebarPinned: boolean;
+  rightSidebarPinned: boolean;
+} {
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+      const raw = globalThis.localStorage.getItem(UI_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{
+          leftSidebarPinned: boolean;
+          rightSidebarPinned: boolean;
+        }>;
+        return {
+          leftSidebarPinned: parsed.leftSidebarPinned ?? true,
+          rightSidebarPinned: parsed.rightSidebarPinned ?? true,
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { leftSidebarPinned: true, rightSidebarPinned: true };
+}
+
+function writeUiPrefs(prefs: {
+  leftSidebarPinned: boolean;
+  rightSidebarPinned: boolean;
+}) {
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+      globalThis.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(prefs));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const useEditorStore = create<EditorStore>((set, get) => {
   const initial = loadInitialWorkspaceFromStorage();
+  const uiPrefs = readUiPrefs();
   const demo = initial.project;
   const lineKeys = Object.keys(demo.lines);
   const firstLineId = Number(lineKeys[0] ?? UNBOUND_ID);
@@ -491,6 +535,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     showVirtualNodes: true,
     showLegend: false,
     showDistances: true,
+    leftSidebarPinned: uiPrefs.leftSidebarPinned,
+    rightSidebarPinned: uiPrefs.rightSidebarPinned,
     cursorGrid: null,
 
     lastBindReport: null,
@@ -568,6 +614,30 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleVirtualNodes: () => set((s) => ({ showVirtualNodes: !s.showVirtualNodes })),
     toggleLegend: () => set((s) => ({ showLegend: !s.showLegend })),
+    toggleLeftSidebarPinned: () =>
+      set((s) => {
+        const next = !s.leftSidebarPinned;
+        writeUiPrefs({
+          leftSidebarPinned: next,
+          rightSidebarPinned: s.rightSidebarPinned,
+        });
+        return {
+          leftSidebarPinned: next,
+          toastMessage: next ? '左栏已固定常显' : '左栏已切换为自动隐藏（鼠标移至左边缘展开）',
+        };
+      }),
+    toggleRightSidebarPinned: () =>
+      set((s) => {
+        const next = !s.rightSidebarPinned;
+        writeUiPrefs({
+          leftSidebarPinned: s.leftSidebarPinned,
+          rightSidebarPinned: next,
+        });
+        return {
+          rightSidebarPinned: next,
+          toastMessage: next ? '右栏属性面板已固定常显' : '右栏属性面板已切换为自动隐藏（鼠标移至右边缘展开）',
+        };
+      }),
     setCursorGrid: (cursorGrid) => set({ cursorGrid }),
     showToast: (toastMessage) => set({ toastMessage }),
     clearBindReport: () => set({ lastBindReport: null }),

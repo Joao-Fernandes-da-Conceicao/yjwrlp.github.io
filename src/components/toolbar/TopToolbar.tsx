@@ -82,6 +82,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const trackElevationBrush = useEditorStore((s) => s.trackElevationBrush);
   const facilityPreset = useEditorStore((s) => s.facilityPreset);
   const bufferAngleBrush = useEditorStore((s) => s.bufferAngleBrush);
+  const portalAngleBrush = useEditorStore((s) => s.portalAngleBrush);
+  const portalSpanBrush = useEditorStore((s) => s.portalSpanBrush);
   const annotationKindBrush = useEditorStore((s) => s.annotationKindBrush);
   const annotationTextBrush = useEditorStore((s) => s.annotationTextBrush);
   const annotationAngleBrush = useEditorStore((s) => s.annotationAngleBrush);
@@ -110,6 +112,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
   const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
   const setBufferAngleBrush = useEditorStore((s) => s.setBufferAngleBrush);
+  const setPortalAngleBrush = useEditorStore((s) => s.setPortalAngleBrush);
+  const setPortalSpanBrush = useEditorStore((s) => s.setPortalSpanBrush);
   const setAnnotationKindBrush = useEditorStore((s) => s.setAnnotationKindBrush);
   const setAnnotationTextBrush = useEditorStore((s) => s.setAnnotationTextBrush);
   const setAnnotationAngleBrush = useEditorStore((s) => s.setAnnotationAngleBrush);
@@ -635,6 +639,56 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                   {f.label}
                 </button>
               ))}
+              {facilityPreset === 'portal' && (
+                <>
+                  <div className="h-4 w-px bg-slate-300 mx-0.5" />
+                  <label className="flex items-center gap-1 text-slate-600">
+                    <span>开口朝向</span>
+                    <select
+                      value={portalAngleBrush}
+                      onChange={(e) =>
+                        setPortalAngleBrush(
+                          e.target.value === 'auto'
+                            ? 'auto'
+                            : (Number(e.target.value) as OrientationDeg),
+                        )
+                      }
+                      className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs"
+                    >
+                      <option value="auto">自动/0°</option>
+                      {ORIENTATIONS.map((deg) => (
+                        <option key={deg} value={deg}>
+                          {deg}°
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="inline-flex rounded border border-slate-200 overflow-hidden bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setPortalSpanBrush('single')}
+                      className={`px-2 py-1 cursor-pointer ${
+                        portalSpanBrush === 'single'
+                          ? 'bg-blue-600 text-white font-medium'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      单轨
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPortalSpanBrush('double')}
+                      className={`px-2 py-1 border-l border-slate-200 cursor-pointer ${
+                        portalSpanBrush === 'double'
+                          ? 'bg-blue-600 text-white font-medium'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      跨双线
+                    </button>
+                  </div>
+                </>
+              )}
               {facilityPreset === 'buffer' && (
                 <>
                   <div className="h-4 w-px bg-slate-300 mx-0.5" />
@@ -664,7 +718,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                 </>
               )}
               <span className="text-slate-400 ml-1">
-                点击轨道或双线中央整数格点即可插入
+                {facilityPreset === 'portal' || facilityPreset === 'buffer'
+                  ? '可点在线路上连接，也可点击空白整数格点独立放置'
+                  : '点击轨道或双线中央整数格点即可插入'}
               </span>
             </>
           )}

@@ -1569,6 +1569,31 @@ export const RightInspector: React.FC = () => {
                     <ArrowLeftRight className="w-3.5 h-3.5" />
                     <span>翻转地上/地下方向 (快捷键 F)</span>
                   </button>
+                  <div>
+                    <div className="text-[11px] text-slate-600 mb-1">
+                      开口朝向（地上段方向）
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {ORIENTATIONS.map((deg) => (
+                        <button
+                          key={deg}
+                          type="button"
+                          onClick={() =>
+                            updateTrackNode(node.id, {
+                              portal: { ...node.portal!, aboveGroundAngle: deg },
+                            })
+                          }
+                          className={`py-1 rounded border text-[11px] cursor-pointer ${
+                            node.portal!.aboveGroundAngle === deg
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {deg}°
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       onClick={() =>
@@ -1643,15 +1668,18 @@ export const RightInspector: React.FC = () => {
                 );
               })()}
 
-              {(node.kind === 'virtual' || node.kind === 'portal') && (
-                <button
-                  onClick={() => mergeSelectedVirtualNode(node.id)}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Merge className="w-3.5 h-3.5" />
-                  <span>合并消除此中间节点</span>
-                </button>
-              )}
+              {(node.kind === 'virtual' || node.kind === 'portal') &&
+                Object.values(project.trackEdges).filter(
+                  (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+                ).length === 2 && (
+                  <button
+                    onClick={() => mergeSelectedVirtualNode(node.id)}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Merge className="w-3.5 h-3.5" />
+                    <span>合并消除此中间节点</span>
+                  </button>
+                )}
             </div>
           );
         })()}

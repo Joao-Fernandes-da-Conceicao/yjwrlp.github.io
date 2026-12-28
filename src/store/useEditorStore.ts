@@ -28,6 +28,7 @@ import {
   GridVec,
   inferBufferAngle,
   normalizeBufferOrientation,
+  normalizeOrientation,
   oppositeOrientation,
   RoutingBias,
   snapInt,
@@ -141,6 +142,8 @@ interface EditorStore {
 
   facilityPreset: FacilityPreset;
   bufferAngleBrush: BufferOrientationDeg | 'auto';
+  portalAngleBrush: OrientationDeg | 'auto';
+  portalSpanBrush: 'single' | 'double';
 
   annotationKindBrush: AnnotationKind;
   annotationTextBrush: string;
@@ -194,6 +197,8 @@ interface EditorStore {
   setTrackElevationBrush: (elev: number) => void;
   setFacilityPreset: (preset: FacilityPreset) => void;
   setBufferAngleBrush: (angle: BufferOrientationDeg | 'auto') => void;
+  setPortalAngleBrush: (angle: OrientationDeg | 'auto') => void;
+  setPortalSpanBrush: (span: 'single' | 'double') => void;
   setAnnotationKindBrush: (kind: AnnotationKind) => void;
   setAnnotationTextBrush: (text: string) => void;
   setAnnotationAngleBrush: (angle: OrientationDeg) => void;
@@ -543,6 +548,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     facilityPreset: 'single_backslash',
     bufferAngleBrush: 'auto',
+    portalAngleBrush: 'auto',
+    portalSpanBrush: 'single',
 
     annotationKindBrush: 'distance',
     annotationTextBrush: '1200',
@@ -614,6 +621,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setTrackElevationBrush: (trackElevationBrush) => set({ trackElevationBrush }),
     setFacilityPreset: (facilityPreset) => set({ facilityPreset, tool: 'facility' }),
     setBufferAngleBrush: (bufferAngleBrush) => set({ bufferAngleBrush }),
+    setPortalAngleBrush: (portalAngleBrush) => set({ portalAngleBrush }),
+    setPortalSpanBrush: (portalSpanBrush) => set({ portalSpanBrush }),
     setAnnotationKindBrush: (annotationKindBrush) =>
       set({
         annotationKindBrush,
@@ -1109,12 +1118,31 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       if (s.facilityPreset === 'portal') {
         let portalNodeId: EntityId | null = null;
         mutateWithHistory(set, (draft) => {
+          const resolveAngle = (node: TrackNode, fallback: OrientationDeg = 0): OrientationDeg => {
+            if (s.portalAngleBrush !== 'auto') return s.portalAngleBrush;
+            const inc = Object.values(draft.trackEdges).find(
+              (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+            );
+            if (inc) {
+              const otherId =
+                inc.sourceNodeId === node.id ? inc.targetNodeId : inc.sourceNodeId;
+              const other = draft.trackNodes[otherId];
+              if (other) {
+                return normalizeOrientation(
+                  (Math.atan2(other.y - node.y, other.x - node.x) * 180) / Math.PI,
+                );
+              }
+            }
+            return fallback;
+          };
+
           const existing = findTrackNodeAtGrid(draft, ix, iy);
           if (existing && existing.kind !== 'port') {
             existing.kind = 'portal';
-            existing.portal = existing.portal ?? {
-              aboveGroundAngle: 0,
-              span: 'single',
+            existing.portal = {
+              aboveGroundAngle:
+                existing.portal?.aboveGroundAngle ?? resolveAngle(existing, 0),
+              span: existing.portal?.span ?? s.portalSpanBrush,
             };
             portalNodeId = existing.id;
             return;
@@ -1122,7 +1150,28 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           const edge = findSplittableEdgeAtGrid(draft, ix, iy);
           if (edge) {
             const node = splitTrackEdgeAtGrid(draft, edge.id, ix, iy, 'portal');
-            if (node) portalNodeId = node.id;
+            if (node) {
+              node.portal = {
+                aboveGroundAngle:
+                  s.portalAngleBrush !== 'auto'
+                    ? s.portalAngleBrush
+                    : (node.portal?.aboveGroundAngle ?? 0),
+                span: s.portalSpanBrush,
+              };
+              portalNodeId = node.id;
+            }
+            return;
+          }
+          // Standalone placement on any empty integer grid point (just like buffer stops!)
+          const standalone = ensureTrackNodeAtGrid(draft, ix, iy);
+          if (standalone.kind !== 'port') {
+            standalone.kind = 'portal';
+            standalone.portal = {
+              aboveGroundAngle:
+                s.portalAngleBrush !== 'auto' ? s.portalAngleBrush : 0,
+              span: s.portalSpanBrush,
+            };
+            portalNodeId = standalone.id;
           }
         });
         if (portalNodeId !== null) {
@@ -1130,8 +1179,6 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             selection: { kind: 'node', id: portalNodeId },
             toastMessage: '已放置地上/地下分界括号（括号内=地上段，按 F 可翻转方向）',
           });
-        } else {
-          set({ toastMessage: '请点击在轨道整数格点上以放置地上/地下分界括号' });
         }
         return;
       }

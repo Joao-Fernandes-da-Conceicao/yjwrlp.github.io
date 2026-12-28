@@ -620,6 +620,8 @@ export function getStationGridBounds(
       (getPlatformEffectiveCarCount(project, p) * project.settings.gridsPerCar) / 2,
     );
     const isVert = p.angle === 90 || p.angle === 270;
+    const isDiag =
+      p.angle === 45 || p.angle === 135 || p.angle === 225 || p.angle === 315;
     const pair = findCrossPlatformPairForPlatform(project, p.id);
     const halfW = pair
       ? Math.max(
@@ -631,8 +633,9 @@ export function getStationGridBounds(
           Math.abs(getSlotTrackNormalOffset(project, p, 'slotA')),
           Math.abs(getSlotTrackNormalOffset(project, p, 'slotB')),
         );
-    const rx = isVert ? halfW : halfL;
-    const ry = isVert ? halfL : halfW;
+    const halfDiag = Math.ceil(halfL / Math.SQRT2) + Math.ceil(halfW / Math.SQRT2);
+    const rx = isDiag ? halfDiag : isVert ? halfW : halfL;
+    const ry = isDiag ? halfDiag : isVert ? halfL : halfW;
     minX = Math.min(minX, p.x - rx);
     maxX = Math.max(maxX, p.x + rx);
     minY = Math.min(minY, p.y - ry);

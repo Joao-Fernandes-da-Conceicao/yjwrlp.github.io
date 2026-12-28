@@ -8,8 +8,10 @@ import {
   computeOctilinearGridPoints,
   computeParallelTrackWaypoints,
   getCrossPlatformPairEffectiveThickness,
+  getOrientationVectors,
   getPlatformAxialSpan,
   getPlatformEffectiveThickness,
+  ORIENTATIONS,
   syncAllPlatformPorts,
 } from '../src/core/geometry/grid';
 import {
@@ -718,5 +720,42 @@ describe('Core integer-grid platform & track model', () => {
     expect(getCrossPlatformPairEffectiveThickness(project, pair)).toBe(5);
     expect(project.trackNodes[project.trackEdges[pA.slotA.trackEdgeId].sourceNodeId].y).toBe(17);
     expect(project.trackNodes[project.trackEdges[pB.slotB.trackEdgeId].sourceNodeId].y).toBe(23);
+  });
+
+  it('keeps diagonal platforms (45/135/225/315 deg) the exact same Euclidean visual length as orthogonal platforms with integer ports', () => {
+    const project = createEmptyProject();
+    const { gridCellPx, gridsPerCar } = project.settings;
+    const expectedPx = 6 * gridsPerCar * gridCellPx; // 6 cars * 1.5 * 18 = 162px
+
+    for (const deg of ORIENTATIONS) {
+      const res = placeStationTemplate(project, {
+        preset: 'island',
+        x: 30,
+        y: 30,
+        angle: deg,
+        carCount: 6,
+      });
+      const p = project.platforms[res.platformIds[0]];
+      const span = getPlatformAxialSpan(project, p);
+      const { stepScale } = getOrientationVectors(deg);
+      const renderedPx = (span.endAxial - span.startAxial) * gridCellPx * stepScale;
+
+      expect(renderedPx).toBeCloseTo(expectedPx, 6);
+      expect(span.gridLength).toBe(6 * gridsPerCar);
+
+      // Port nodes stay strictly integer and tightly wrap the Euclidean platform span
+      const edgeA = project.trackEdges[p.slotA.trackEdgeId];
+      const src = project.trackNodes[edgeA.sourceNodeId];
+      const tgt = project.trackNodes[edgeA.targetNodeId];
+      expect(Number.isInteger(src.x)).toBe(true);
+      expect(Number.isInteger(src.y)).toBe(true);
+      expect(Number.isInteger(tgt.x)).toBe(true);
+      expect(Number.isInteger(tgt.y)).toBe(true);
+
+      const portDistGrids = Math.hypot(tgt.x - src.x, tgt.y - src.y);
+      // Outer-snapped port length >= platform length and < platform length + 2*stepScale
+      expect(portDistGrids).toBeGreaterThanOrEqual(span.gridLength - 1e-6);
+      expect(portDistGrids).toBeLessThan(span.gridLength + 2 * stepScale + 1e-6);
+    }
   });
 });

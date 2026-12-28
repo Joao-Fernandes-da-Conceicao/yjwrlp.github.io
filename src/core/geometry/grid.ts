@@ -159,11 +159,11 @@ export function findCrossPlatformPairForPlatform(
 }
 
 export interface PlatformVisualSpan {
-  /** Axial start offset in grid units relative to logical anchor (platform.x, platform.y) */
+  /** Axial start offset in steps of orientation vector u (multiply by gridCellPx * stepScale for px) */
   startAxial: number;
-  /** Axial end offset in grid units relative to logical anchor */
+  /** Axial end offset in steps of orientation vector u (multiply by gridCellPx * stepScale for px) */
   endAxial: number;
-  /** Exact length in grid units (supports odd & even integers, e.g. 6, 7, 8, 9) */
+  /** True Euclidean platform length in grid units (identical across all 8 orientations) */
   gridLength: number;
   /** Outer-snapped integer start offset along u (Math.floor(startAxial)) */
   portStartAxial: number;
@@ -172,21 +172,26 @@ export interface PlatformVisualSpan {
 }
 
 /**
- * Compute visual axial span & integer port offsets for a platform.
- * - For standalone platforms: symmetric [-L/2, +L/2], ports at [-ceil(L/2), +ceil(L/2)].
+ * Compute visual axial span (in steps of u) & outer-snapped integer port offsets for a platform.
+ * Because diagonal unit vectors u = (±1, ±1) have Euclidean length √2, we divide the desired
+ * Euclidean length L by `stepScale` so 45°/135°/225°/315° platforms render at the EXACT same
+ * physical length as 0°/90°/180°/270° platforms while keeping all port nodes on integer grid points.
+ * - For standalone platforms: symmetric [-L/(2*stepScale), +L/(2*stepScale)].
  * - For platforms in a CrossPlatformPair: deterministically derived from align_a / center / align_b
- *   using L_max = max(L_A, L_B) so unequal-length halves (even 6 vs 7) align cleanly with integer ports.
+ *   using L_max = max(L_A, L_B) so unequal-length halves align cleanly with integer ports.
  */
 export function getPlatformAxialSpan(
   project: RailLineProject,
   platform: PlatformEntity,
 ): PlatformVisualSpan {
+  const { stepScale } = getOrientationVectors(platform.angle);
   const L = getPlatformGridLength(project, platform);
+  const stepL = L / stepScale;
   const pair = findCrossPlatformPairForPlatform(project, platform.id);
 
   if (!pair) {
-    const startAxial = -L / 2;
-    const endAxial = L / 2;
+    const startAxial = -stepL / 2;
+    const endAxial = stepL / 2;
     return {
       startAxial,
       endAxial,
@@ -199,8 +204,8 @@ export function getPlatformAxialSpan(
   const pA = project.platforms[pair.platformAId];
   const pB = project.platforms[pair.platformBId];
   if (!pA || !pB) {
-    const startAxial = -L / 2;
-    const endAxial = L / 2;
+    const startAxial = -stepL / 2;
+    const endAxial = stepL / 2;
     return {
       startAxial,
       endAxial,
@@ -212,17 +217,17 @@ export function getPlatformAxialSpan(
 
   const lA = getPlatformGridLength(project, pA);
   const lB = getPlatformGridLength(project, pB);
-  const lMax = Math.max(lA, lB);
+  const stepMax = Math.max(lA, lB) / stepScale;
 
-  let startAxial = -L / 2;
-  let endAxial = L / 2;
+  let startAxial = -stepL / 2;
+  let endAxial = stepL / 2;
 
   if (pair.alignment === 'align_a') {
-    startAxial = -lMax / 2;
-    endAxial = startAxial + L;
+    startAxial = -stepMax / 2;
+    endAxial = startAxial + stepL;
   } else if (pair.alignment === 'align_b') {
-    endAxial = lMax / 2;
-    startAxial = endAxial - L;
+    endAxial = stepMax / 2;
+    startAxial = endAxial - stepL;
   }
 
   return {
@@ -286,14 +291,15 @@ export function getSlotTrackNormalOffset(
   slot: 'slotA' | 'slotB',
 ): number {
   const sign = slot === 'slotA' ? -1 : 1;
+  const { stepScale } = getOrientationVectors(platform.angle);
 
-  // CrossPlatformPair halves sit at ±1 grid from the shared seam; outer track clears total pair thickness
+  // CrossPlatformPair halves sit at ±1n from the shared seam; outer track clears total pair thickness
   const pair = findCrossPlatformPairForPlatform(project, platform.id);
   if (pair) {
     const totalT = getCrossPlatformPairEffectiveThickness(project, pair);
     const halfFromSeam = Math.max(
       Math.round(project.settings.islandTrackGapGrids / 2),
-      Math.ceil(totalT / 2 + 0.35),
+      Math.ceil((totalT / 2 + 0.35) / stepScale),
     );
     return sign * Math.max(1, halfFromSeam - 1);
   }
@@ -304,11 +310,11 @@ export function getSlotTrackNormalOffset(
 
   if (hasA && hasB) {
     const defaultHalfGap = Math.round(project.settings.islandTrackGapGrids / 2);
-    const minRequired = Math.ceil(thickness / 2 + 0.35);
+    const minRequired = Math.ceil((thickness / 2 + 0.35) / stepScale);
     return sign * Math.max(defaultHalfGap, minRequired);
   }
 
-  const minRequired = Math.ceil(thickness / 2 + 0.3);
+  const minRequired = Math.ceil((thickness / 2 + 0.3) / stepScale);
   return sign * Math.max(1, minRequired);
 }
 

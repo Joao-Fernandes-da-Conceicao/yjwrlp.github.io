@@ -4,7 +4,11 @@ import {
   RailLineProject,
   TrackNode,
 } from '../../core/schema/types';
-import { getEdgeEffectiveColor, inferBufferAngle } from '../../core/geometry/grid';
+import {
+  getEdgeEffectiveColor,
+  inferArrowAngle,
+  inferBufferAngle,
+} from '../../core/geometry/grid';
 
 interface PortalBracketProps {
   node: TrackNode;
@@ -102,6 +106,66 @@ export const BufferStopSvg: React.FC<BufferStopProps> = React.memo(
           strokeLinecap="square"
         />
         <circle data-editor-only="true" cx={0} cy={0} r={8} fill="transparent" />
+      </g>
+    );
+  },
+);
+
+interface DirectionArrowProps {
+  project: RailLineProject;
+  node: TrackNode;
+  isSelected: boolean;
+  onPointerDown: (e: React.PointerEvent, nodeId: EntityId) => void;
+}
+
+/**
+ * Renders a tailless direction arrowhead (8 orientations: 0°~315°) for indicating travel direction.
+ * Inherits incident track color when attached to a track, or uses `node.arrowColor` when standalone.
+ */
+export const DirectionArrowSvg: React.FC<DirectionArrowProps> = React.memo(
+  ({ project, node, isSelected, onPointerDown }) => {
+    const { gridCellPx } = project.settings;
+    const px = node.x * gridCellPx;
+    const py = node.y * gridCellPx;
+
+    const inc = Object.values(project.trackEdges).find(
+      (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+    );
+    const color = inc
+      ? getEdgeEffectiveColor(project, inc)
+      : (node.arrowColor ?? '#0f172a');
+    const angle = inferArrowAngle(project, node);
+
+    // Crisp tailless chevron-dart pointing along +X
+    const arrowPath = 'M -4.8 -5.0 L 5.4 0 L -4.8 5.0 L -2.3 0 Z';
+
+    return (
+      <g
+        transform={`translate(${px}, ${py}) rotate(${angle})`}
+        onPointerDown={(e) => onPointerDown(e, node.id)}
+        style={{ cursor: 'pointer' }}
+      >
+        {isSelected && (
+          <circle
+            data-editor-only="true"
+            cx={0}
+            cy={0}
+            r={8.5}
+            fill="#3b82f6"
+            fillOpacity={0.18}
+            stroke="#2563eb"
+            strokeWidth={1.2}
+          />
+        )}
+        <path
+          d={arrowPath}
+          fill={isSelected ? '#2563eb' : color}
+          stroke="#ffffff"
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+        />
+        <circle data-editor-only="true" cx={0} cy={0} r={9} fill="transparent" />
       </g>
     );
   },

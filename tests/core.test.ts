@@ -12,6 +12,7 @@ import {
   getOrientationVectors,
   getPlatformAxialSpan,
   getPlatformEffectiveThickness,
+  inferArrowAngle,
   inferBufferAngle,
   normalizeBufferOrientation,
   ORIENTATIONS,
@@ -844,5 +845,37 @@ describe('Core integer-grid platform & track model', () => {
       node.bufferAngle = deg;
       expect(inferBufferAngle(project, node)).toBe(deg);
     }
+  });
+
+  it('supports 8-way tailless direction arrow nodes (on-track split/chain continuity & standalone)', () => {
+    const project = createEmptyProject();
+    // Horizontal track from (0, 10) to (10, 10)
+    const eIds = connectGridPointsOctilinear(
+      project,
+      { x: 0, y: 10 },
+      { x: 10, y: 10 },
+      { color: '#15803d' },
+    );
+
+    // Split track at (5, 10) with an 'arrow' node
+    const arrowNode = splitTrackEdgeAtGrid(project, eIds[0], 5, 10, 'arrow');
+    expect(arrowNode).not.toBeNull();
+    expect(arrowNode!.kind).toBe('arrow');
+    expect(inferArrowAngle(project, arrowNode!)).toBe(0);
+
+    // Track remains one seamless TrackChain passing straight through the arrow node
+    const chains = extractTrackChains(project);
+    expect(chains).toHaveLength(1);
+    expect(chains[0].nodeIds).toContain(arrowNode!.id);
+
+    // Supports all 8 orientations (0, 45, 90, 135, 180, 225, 270, 315)
+    for (const deg of ORIENTATIONS) {
+      arrowNode!.arrowAngle = deg;
+      expect(inferArrowAngle(project, arrowNode!)).toBe(deg);
+    }
+
+    // Deleting/merging an inline arrow cleanly heals the track back into 1 edge
+    expect(mergeVirtualNode(project, arrowNode!.id)).toBe(true);
+    expect(Object.keys(project.trackEdges)).toHaveLength(1);
   });
 });

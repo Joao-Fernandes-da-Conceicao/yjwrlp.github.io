@@ -66,6 +66,7 @@ const FACILITY_PRESETS: Array<{ value: FacilityPreset; label: string }> = [
   { value: 'siding', label: '存车折返线' },
   { value: 'portal', label: '地上/地下括号' },
   { value: 'buffer', label: '车挡' },
+  { value: 'arrow', label: '方向箭头' },
 ];
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
@@ -82,6 +83,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const trackElevationBrush = useEditorStore((s) => s.trackElevationBrush);
   const facilityPreset = useEditorStore((s) => s.facilityPreset);
   const bufferAngleBrush = useEditorStore((s) => s.bufferAngleBrush);
+  const arrowAngleBrush = useEditorStore((s) => s.arrowAngleBrush);
   const portalAngleBrush = useEditorStore((s) => s.portalAngleBrush);
   const portalSpanBrush = useEditorStore((s) => s.portalSpanBrush);
   const annotationKindBrush = useEditorStore((s) => s.annotationKindBrush);
@@ -112,6 +114,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
   const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
   const setBufferAngleBrush = useEditorStore((s) => s.setBufferAngleBrush);
+  const setArrowAngleBrush = useEditorStore((s) => s.setArrowAngleBrush);
   const setPortalAngleBrush = useEditorStore((s) => s.setPortalAngleBrush);
   const setPortalSpanBrush = useEditorStore((s) => s.setPortalSpanBrush);
   const setAnnotationKindBrush = useEditorStore((s) => s.setAnnotationKindBrush);
@@ -717,8 +720,36 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                   </div>
                 </>
               )}
+              {facilityPreset === 'arrow' && (
+                <>
+                  <div className="h-4 w-px bg-slate-300 mx-0.5" />
+                  <span className="text-slate-500 font-medium">箭头方向：</span>
+                  <div className="inline-flex rounded border border-slate-200 overflow-hidden bg-white">
+                    {(
+                      ['auto', ...ORIENTATIONS] as Array<OrientationDeg | 'auto'>
+                    ).map((opt, idx) => (
+                      <button
+                        key={String(opt)}
+                        type="button"
+                        onClick={() => setArrowAngleBrush(opt)}
+                        className={`px-1.5 py-1 cursor-pointer transition-colors ${
+                          idx > 0 ? 'border-l border-slate-200' : ''
+                        } ${
+                          arrowAngleBrush === opt
+                            ? 'bg-blue-600 text-white font-medium'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt === 'auto' ? '自动' : `${opt}°`}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <span className="text-slate-400 ml-1">
-                {facilityPreset === 'portal' || facilityPreset === 'buffer'
+                {facilityPreset === 'portal' ||
+                facilityPreset === 'buffer' ||
+                facilityPreset === 'arrow'
                   ? '可点在线路上连接，也可点击空白整数格点独立放置'
                   : '点击轨道或双线中央整数格点即可插入'}
               </span>

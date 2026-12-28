@@ -949,13 +949,13 @@ export function findSplittableEdgeAtGrid(
   return null;
 }
 
-/** Split a TrackEdge at an integer grid point by inserting a VirtualNode (or Portal node) */
+/** Split a TrackEdge at an integer grid point by inserting a VirtualNode, Portal, or Direction Arrow node */
 export function splitTrackEdgeAtGrid(
   project: RailLineProject,
   edgeId: EntityId,
   gx: number,
   gy: number,
-  kind: 'virtual' | 'portal' = 'virtual',
+  kind: 'virtual' | 'portal' | 'arrow' = 'virtual',
 ): TrackNode | null {
   const edge = project.trackEdges[edgeId];
   if (!edge || edge.edgeKind === 'platform') return null;
@@ -980,6 +980,8 @@ export function splitTrackEdgeAtGrid(
       aboveGroundAngle: vectorToOrientation(t.x - s.x, t.y - s.y),
       span: 'single',
     };
+  } else if (kind === 'arrow') {
+    midNode.arrowAngle = vectorToOrientation(t.x - s.x, t.y - s.y);
   }
 
   const newEdgeId = allocId(project);
@@ -1265,13 +1267,16 @@ export function insertSidingAtGrid(
   return [...e1, ...e2];
 }
 
-/** Merge & remove a degree-2 virtual/portal node, reconnecting its two incident edges */
+/** Merge & remove a degree-2 virtual/portal/arrow node, reconnecting its two incident edges */
 export function mergeVirtualNode(
   project: RailLineProject,
   nodeId: EntityId,
 ): boolean {
   const node = project.trackNodes[nodeId];
-  if (!node || (node.kind !== 'virtual' && node.kind !== 'portal')) {
+  if (
+    !node ||
+    (node.kind !== 'virtual' && node.kind !== 'portal' && node.kind !== 'arrow')
+  ) {
     return false;
   }
 

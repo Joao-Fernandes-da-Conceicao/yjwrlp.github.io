@@ -59,6 +59,28 @@ export function inferBufferAngle(
   );
 }
 
+/**
+ * Resolve effective 8-way orientation (0 | 45 | 90 | 135 | 180 | 225 | 270 | 315 deg) for a direction arrow node.
+ * Uses explicit `node.arrowAngle` when set, otherwise auto-infers from an incident TrackEdge.
+ */
+export function inferArrowAngle(
+  project: RailLineProject,
+  node: TrackNode,
+): OrientationDeg {
+  if (node.arrowAngle !== undefined) {
+    return normalizeOrientation(node.arrowAngle);
+  }
+  const inc = Object.values(project.trackEdges).find(
+    (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+  );
+  if (!inc) return 0;
+  const otherId =
+    inc.sourceNodeId === node.id ? inc.targetNodeId : inc.sourceNodeId;
+  const other = project.trackNodes[otherId];
+  if (!other) return 0;
+  return vectorToOrientation(node.x - other.x, node.y - other.y);
+}
+
 /** Integer axial unit step (u) and right-hand normal step (n) for all 8 orientations */
 export function getOrientationVectors(angle: OrientationDeg): {
   u: GridVec;

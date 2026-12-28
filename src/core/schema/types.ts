@@ -43,7 +43,8 @@ export type TrackNodeKind =
   | 'virtual'
   | 'turnout'
   | 'buffer'
-  | 'portal';
+  | 'portal'
+  | 'arrow';
 
 export type TrackEdgeKind =
   | 'platform'
@@ -195,6 +196,10 @@ export interface TrackNode {
   portal?: PortalMeta;
   /** For kind === 'buffer', explicit orientation (0 | 45 | 90 | 135 deg); undefined = auto-infer from incident edge */
   bufferAngle?: BufferOrientationDeg;
+  /** For kind === 'arrow', explicit 8-way direction (0..315 deg); undefined = auto-infer from incident edge */
+  arrowAngle?: OrientationDeg;
+  /** Optional standalone arrow color when not attached to a track edge */
+  arrowColor?: string;
 }
 
 /** Underlying track graph edge */

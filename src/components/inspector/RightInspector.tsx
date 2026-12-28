@@ -28,6 +28,7 @@ import {
 import {
   BUFFER_ORIENTATIONS,
   findCrossPlatformPairForPlatform,
+  inferArrowAngle,
   inferBufferAngle,
   ORIENTATIONS,
 } from '../../core/geometry/grid';
@@ -1552,6 +1553,7 @@ export const RightInspector: React.FC = () => {
                     <option value="turnout">道岔 (turnout)</option>
                     <option value="portal">地上/地下分界括号 (portal)</option>
                     <option value="buffer">车挡 (buffer)</option>
+                    <option value="arrow">方向箭头 (arrow)</option>
                     <option value="endpoint">普通端点 (endpoint)</option>
                   </select>
                 </label>
@@ -1668,7 +1670,80 @@ export const RightInspector: React.FC = () => {
                 );
               })()}
 
-              {(node.kind === 'virtual' || node.kind === 'portal') &&
+              {node.kind === 'arrow' && (() => {
+                const effAngle = inferArrowAngle(project, node);
+                const hasEdge = Object.values(project.trackEdges).some(
+                  (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+                );
+                const arrowLabels: Record<OrientationDeg, string> = {
+                  0: '0° →',
+                  45: '45° ↘',
+                  90: '90° ↓',
+                  135: '135° ↙',
+                  180: '180° ←',
+                  225: '225° ↖',
+                  270: '270° ↑',
+                  315: '315° ↗',
+                };
+                return (
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800">
+                        无尾方向箭头（8向）
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        快捷键 F 反向
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => flipPortalNode(node.id)}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>180° 反向翻转 (快捷键 F)</span>
+                    </button>
+                    <div className="grid grid-cols-4 gap-1">
+                      {ORIENTATIONS.map((deg) => (
+                        <button
+                          key={deg}
+                          type="button"
+                          onClick={() =>
+                            updateTrackNode(node.id, { arrowAngle: deg })
+                          }
+                          className={`py-1.5 rounded border text-[11px] cursor-pointer transition-colors ${
+                            effAngle === deg
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                          title={`设置箭头方向为 ${deg}°`}
+                        >
+                          {arrowLabels[deg]}
+                        </button>
+                      ))}
+                    </div>
+                    {!hasEdge && (
+                      <label className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-slate-500">独立箭头颜色</span>
+                        <input
+                          type="color"
+                          value={node.arrowColor ?? '#0f172a'}
+                          onChange={(e) =>
+                            updateTrackNode(node.id, {
+                              arrowColor: e.target.value,
+                            })
+                          }
+                          className="w-16 h-6 border border-slate-200 rounded cursor-pointer"
+                        />
+                      </label>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {(node.kind === 'virtual' ||
+                node.kind === 'portal' ||
+                node.kind === 'arrow') &&
                 Object.values(project.trackEdges).filter(
                   (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
                 ).length === 2 && (

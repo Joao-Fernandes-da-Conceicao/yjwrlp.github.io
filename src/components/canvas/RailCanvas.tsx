@@ -21,7 +21,7 @@ import { sortLinesNatural } from '../../core/utils/sort';
 import { useEditorStore } from '../../store/useEditorStore';
 import { SubgraphSelection } from '../../core/macros/clipboard';
 import { CrossPlatformSvg, StandalonePlatformSvg } from './PlatformRenderer';
-import { BufferStopSvg, PortalBracketSvg } from './TrackSymbols';
+import { BufferStopSvg, DirectionArrowSvg, PortalBracketSvg } from './TrackSymbols';
 
 interface RailCanvasProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
@@ -673,6 +673,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     () => Object.values(project.trackNodes).filter((n) => n.kind === 'buffer'),
     [project.trackNodes],
   );
+  const arrowNodes = useMemo(
+    () => Object.values(project.trackNodes).filter((n) => n.kind === 'arrow'),
+    [project.trackNodes],
+  );
   const editorHandleNodes = useMemo(
     () =>
       Object.values(project.trackNodes).filter(
@@ -1010,6 +1014,15 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
               {bufferNodes.map((n) => (
                 <BufferStopSvg
                   key={`buf-${n.id}`}
+                  project={project}
+                  node={n}
+                  isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  onPointerDown={handleNodePointerDown}
+                />
+              ))}
+              {arrowNodes.map((n) => (
+                <DirectionArrowSvg
+                  key={`arr-${n.id}`}
                   project={project}
                   node={n}
                   isSelected={selection?.kind === 'node' && selection.id === n.id}

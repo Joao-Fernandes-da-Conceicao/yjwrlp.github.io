@@ -26,6 +26,7 @@ import {
 import {
   BUFFER_ORIENTATIONS,
   GridVec,
+  inferArrowAngle,
   inferBufferAngle,
   normalizeBufferOrientation,
   normalizeOrientation,
@@ -97,7 +98,8 @@ export type FacilityPreset =
   | 'scissors'
   | 'siding'
   | 'portal'
-  | 'buffer';
+  | 'buffer'
+  | 'arrow';
 
 export type SelectionTarget =
   | { kind: 'platform'; id: EntityId }
@@ -142,6 +144,7 @@ interface EditorStore {
 
   facilityPreset: FacilityPreset;
   bufferAngleBrush: BufferOrientationDeg | 'auto';
+  arrowAngleBrush: OrientationDeg | 'auto';
   portalAngleBrush: OrientationDeg | 'auto';
   portalSpanBrush: 'single' | 'double';
 
@@ -197,6 +200,7 @@ interface EditorStore {
   setTrackElevationBrush: (elev: number) => void;
   setFacilityPreset: (preset: FacilityPreset) => void;
   setBufferAngleBrush: (angle: BufferOrientationDeg | 'auto') => void;
+  setArrowAngleBrush: (angle: OrientationDeg | 'auto') => void;
   setPortalAngleBrush: (angle: OrientationDeg | 'auto') => void;
   setPortalSpanBrush: (span: 'single' | 'double') => void;
   setAnnotationKindBrush: (kind: AnnotationKind) => void;
@@ -332,7 +336,12 @@ interface EditorStore {
   ) => void;
   updateTrackNode: (
     nodeId: EntityId,
-    patch: Partial<Pick<TrackNode, 'x' | 'y' | 'kind' | 'portal' | 'bufferAngle'>>,
+    patch: Partial<
+      Pick<
+        TrackNode,
+        'x' | 'y' | 'kind' | 'portal' | 'bufferAngle' | 'arrowAngle' | 'arrowColor'
+      >
+    >,
   ) => void;
   flipPortalNode: (nodeId: EntityId) => void;
   mergeSelectedVirtualNode: (nodeId: EntityId) => void;
@@ -548,6 +557,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     facilityPreset: 'single_backslash',
     bufferAngleBrush: 'auto',
+    arrowAngleBrush: 'auto',
     portalAngleBrush: 'auto',
     portalSpanBrush: 'single',
 
@@ -621,6 +631,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setTrackElevationBrush: (trackElevationBrush) => set({ trackElevationBrush }),
     setFacilityPreset: (facilityPreset) => set({ facilityPreset, tool: 'facility' }),
     setBufferAngleBrush: (bufferAngleBrush) => set({ bufferAngleBrush }),
+    setArrowAngleBrush: (arrowAngleBrush) => set({ arrowAngleBrush }),
     setPortalAngleBrush: (portalAngleBrush) => set({ portalAngleBrush }),
     setPortalSpanBrush: (portalSpanBrush) => set({ portalSpanBrush }),
     setAnnotationKindBrush: (annotationKindBrush) =>
@@ -1210,6 +1221,58 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         return;
       }
 
+      if (s.facilityPreset === 'arrow') {
+        let arrowId: EntityId | null = null;
+        let resolvedAngle: OrientationDeg = 0;
+        mutateWithHistory(set, (draft) => {
+          const existing = findTrackNodeAtGrid(draft, ix, iy);
+          if (existing && existing.kind !== 'port') {
+            existing.kind = 'arrow';
+            if (s.arrowAngleBrush === 'auto') {
+              existing.arrowAngle = undefined;
+              resolvedAngle = inferArrowAngle(draft, existing);
+              existing.arrowAngle = resolvedAngle;
+            } else {
+              resolvedAngle = s.arrowAngleBrush;
+              existing.arrowAngle = resolvedAngle;
+            }
+            existing.arrowColor = existing.arrowColor ?? s.activeColor;
+            arrowId = existing.id;
+            return;
+          }
+          const edge = findSplittableEdgeAtGrid(draft, ix, iy);
+          if (edge) {
+            const node = splitTrackEdgeAtGrid(draft, edge.id, ix, iy, 'arrow');
+            if (node) {
+              resolvedAngle =
+                s.arrowAngleBrush !== 'auto'
+                  ? s.arrowAngleBrush
+                  : (node.arrowAngle ?? 0);
+              node.arrowAngle = resolvedAngle;
+              node.arrowColor = s.activeColor;
+              arrowId = node.id;
+            }
+            return;
+          }
+          // Standalone placement on any empty integer grid point
+          const standalone = ensureTrackNodeAtGrid(draft, ix, iy);
+          if (standalone.kind !== 'port') {
+            standalone.kind = 'arrow';
+            resolvedAngle = s.arrowAngleBrush !== 'auto' ? s.arrowAngleBrush : 0;
+            standalone.arrowAngle = resolvedAngle;
+            standalone.arrowColor = s.activeColor;
+            arrowId = standalone.id;
+          }
+        });
+        if (arrowId !== null) {
+          set({
+            selection: { kind: 'node', id: arrowId },
+            toastMessage: `已放置方向箭头（${resolvedAngle}°，按 F 可 180° 反向）`,
+          });
+        }
+        return;
+      }
+
       if (
         s.facilityPreset === 'single_backslash' ||
         s.facilityPreset === 'single_slash' ||
@@ -1641,6 +1704,9 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           if (patch.kind === 'buffer' && n.bufferAngle === undefined) {
             n.bufferAngle = inferBufferAngle(draft, n);
           }
+          if (patch.kind === 'arrow' && n.arrowAngle === undefined) {
+            n.arrowAngle = inferArrowAngle(draft, n);
+          }
         }
         if (patch.portal !== undefined) n.portal = patch.portal;
         if ('bufferAngle' in patch) {
@@ -1648,6 +1714,15 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             patch.bufferAngle !== undefined
               ? normalizeBufferOrientation(patch.bufferAngle)
               : undefined;
+        }
+        if ('arrowAngle' in patch) {
+          n.arrowAngle =
+            patch.arrowAngle !== undefined
+              ? normalizeOrientation(patch.arrowAngle)
+              : undefined;
+        }
+        if (patch.arrowColor !== undefined) {
+          n.arrowColor = patch.arrowColor;
         }
         syncTrackNodeKinds(draft);
       });
@@ -1664,6 +1739,9 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           const idx = BUFFER_ORIENTATIONS.indexOf(curr);
           n.bufferAngle =
             BUFFER_ORIENTATIONS[(idx + 1) % BUFFER_ORIENTATIONS.length];
+        } else if (n.kind === 'arrow') {
+          const curr = inferArrowAngle(draft, n);
+          n.arrowAngle = oppositeOrientation(curr);
         }
       });
     },

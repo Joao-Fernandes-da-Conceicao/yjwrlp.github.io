@@ -24,9 +24,9 @@ export const PortalBracketSvg: React.FC<PortalBracketProps> = React.memo(
     const angle = node.portal?.aboveGroundAngle ?? 0;
     const isDouble = node.portal?.span === 'double';
 
-    const halfH = isDouble ? gridCellPx * 1.45 : gridCellPx * 0.62;
-    const bow = isDouble ? 5.5 : 3.8;
-    const tipX = isDouble ? 5.5 : 3.5;
+    const halfH = isDouble ? gridCellPx * 1.82 : gridCellPx * 0.78;
+    const bow = isDouble ? 6.9 : 4.8;
+    const tipX = isDouble ? 6.9 : 4.4;
 
     // Opens toward +X (the aboveGroundAngle direction): concave inside = above-ground, convex outside = underground
     const pathD = `M ${tipX} ${-halfH} Q ${-bow} 0 ${tipX} ${halfH}`;

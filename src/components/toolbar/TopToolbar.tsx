@@ -32,8 +32,8 @@ import {
 } from 'lucide-react';
 import { useEditorStore, FacilityPreset } from '../../store/useEditorStore';
 import { StationTemplateKind } from '../../core/macros/templates';
-import { OrientationDeg } from '../../core/schema/types';
-import { ORIENTATIONS } from '../../core/geometry/grid';
+import { BufferOrientationDeg, OrientationDeg } from '../../core/schema/types';
+import { BUFFER_ORIENTATIONS, ORIENTATIONS } from '../../core/geometry/grid';
 import {
   downloadBlob,
   exportPngFile,
@@ -81,6 +81,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const trackStyleBrush = useEditorStore((s) => s.trackStyleBrush);
   const trackElevationBrush = useEditorStore((s) => s.trackElevationBrush);
   const facilityPreset = useEditorStore((s) => s.facilityPreset);
+  const bufferAngleBrush = useEditorStore((s) => s.bufferAngleBrush);
   const annotationKindBrush = useEditorStore((s) => s.annotationKindBrush);
   const annotationTextBrush = useEditorStore((s) => s.annotationTextBrush);
   const annotationAngleBrush = useEditorStore((s) => s.annotationAngleBrush);
@@ -108,6 +109,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setTrackStyleBrush = useEditorStore((s) => s.setTrackStyleBrush);
   const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
   const setFacilityPreset = useEditorStore((s) => s.setFacilityPreset);
+  const setBufferAngleBrush = useEditorStore((s) => s.setBufferAngleBrush);
   const setAnnotationKindBrush = useEditorStore((s) => s.setAnnotationKindBrush);
   const setAnnotationTextBrush = useEditorStore((s) => s.setAnnotationTextBrush);
   const setAnnotationAngleBrush = useEditorStore((s) => s.setAnnotationAngleBrush);
@@ -633,6 +635,34 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                   {f.label}
                 </button>
               ))}
+              {facilityPreset === 'buffer' && (
+                <>
+                  <div className="h-4 w-px bg-slate-300 mx-0.5" />
+                  <span className="text-slate-500 font-medium">车挡角度：</span>
+                  <div className="inline-flex rounded border border-slate-200 overflow-hidden bg-white">
+                    {(
+                      ['auto', ...BUFFER_ORIENTATIONS] as Array<
+                        BufferOrientationDeg | 'auto'
+                      >
+                    ).map((opt, idx) => (
+                      <button
+                        key={String(opt)}
+                        type="button"
+                        onClick={() => setBufferAngleBrush(opt)}
+                        className={`px-2 py-1 cursor-pointer transition-colors ${
+                          idx > 0 ? 'border-l border-slate-200' : ''
+                        } ${
+                          bufferAngleBrush === opt
+                            ? 'bg-blue-600 text-white font-medium'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt === 'auto' ? '自动' : `${opt}°`}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <span className="text-slate-400 ml-1">
                 点击轨道或双线中央整数格点即可插入
               </span>

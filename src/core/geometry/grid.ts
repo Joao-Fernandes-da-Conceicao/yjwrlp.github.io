@@ -1,4 +1,5 @@
 import {
+  BufferOrientationDeg,
   CrossPlatformPair,
   EntityId,
   LineEntity,
@@ -7,6 +8,7 @@ import {
   PlatformEntity,
   RailLineProject,
   TrackEdge,
+  TrackNode,
   UNBOUND_ID,
 } from '../schema/types';
 
@@ -23,6 +25,39 @@ export interface Point2D {
 export const ORIENTATIONS: OrientationDeg[] = [
   0, 45, 90, 135, 180, 225, 270, 315,
 ];
+
+export const BUFFER_ORIENTATIONS: BufferOrientationDeg[] = [0, 45, 90, 135];
+
+export function normalizeBufferOrientation(deg: number): BufferOrientationDeg {
+  const norm = normalizeOrientation(deg) % 180;
+  return (norm === 0 || norm === 45 || norm === 90 || norm === 135
+    ? norm
+    : 0) as BufferOrientationDeg;
+}
+
+/**
+ * Resolve effective orientation (0 | 45 | 90 | 135 deg) for a buffer stop node.
+ * Uses explicit `node.bufferAngle` when set, otherwise auto-infers from an incident TrackEdge.
+ */
+export function inferBufferAngle(
+  project: RailLineProject,
+  node: TrackNode,
+): BufferOrientationDeg {
+  if (node.bufferAngle !== undefined) {
+    return normalizeBufferOrientation(node.bufferAngle);
+  }
+  const inc = Object.values(project.trackEdges).find(
+    (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
+  );
+  if (!inc) return 0;
+  const otherId =
+    inc.sourceNodeId === node.id ? inc.targetNodeId : inc.sourceNodeId;
+  const other = project.trackNodes[otherId];
+  if (!other) return 0;
+  return normalizeBufferOrientation(
+    vectorToOrientation(node.x - other.x, node.y - other.y),
+  );
+}
 
 /** Integer axial unit step (u) and right-hand normal step (n) for all 8 orientations */
 export function getOrientationVectors(angle: OrientationDeg): {

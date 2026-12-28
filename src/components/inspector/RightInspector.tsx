@@ -17,6 +17,7 @@ import {
 import {
   AnnotationKind,
   BoardingMode,
+  BufferOrientationDeg,
   CrossPlatformAlignment,
   OpacityMode,
   OrientationDeg,
@@ -25,7 +26,9 @@ import {
   UNBOUND_ID,
 } from '../../core/schema/types';
 import {
+  BUFFER_ORIENTATIONS,
   findCrossPlatformPairForPlatform,
+  inferBufferAngle,
   ORIENTATIONS,
 } from '../../core/geometry/grid';
 import { derivePlatformTopology } from '../../core/topology/analysis';
@@ -1597,6 +1600,47 @@ export const RightInspector: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {node.kind === 'buffer' && (() => {
+                const effAngle = inferBufferAngle(project, node);
+                const bufferLabels: Record<BufferOrientationDeg, string> = {
+                  0: '0° (|)',
+                  45: '45° (/)',
+                  90: '90° (—)',
+                  135: '135° (\\)',
+                };
+                return (
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800">
+                        车挡方向类型
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        快捷键 F 切换
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {BUFFER_ORIENTATIONS.map((deg) => (
+                        <button
+                          key={deg}
+                          type="button"
+                          onClick={() =>
+                            updateTrackNode(node.id, { bufferAngle: deg })
+                          }
+                          className={`py-1.5 rounded border text-[11px] cursor-pointer transition-colors ${
+                            effAngle === deg
+                              ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                          title={`设置车挡方向为 ${deg}°`}
+                        >
+                          {bufferLabels[deg]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {(node.kind === 'virtual' || node.kind === 'portal') && (
                 <button

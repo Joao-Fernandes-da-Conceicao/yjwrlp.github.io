@@ -4,6 +4,7 @@ import {
   allocId,
   AnnotationKind,
   BoardingMode,
+  BufferOrientationDeg,
   CanvasAnnotation,
   createEmptyProject,
   CrossPlatformAlignment,
@@ -23,7 +24,10 @@ import {
   UNBOUND_ID,
 } from '../core/schema/types';
 import {
+  BUFFER_ORIENTATIONS,
   GridVec,
+  inferBufferAngle,
+  normalizeBufferOrientation,
   oppositeOrientation,
   RoutingBias,
   snapInt,
@@ -136,6 +140,7 @@ interface EditorStore {
   trackElevationBrush: number;
 
   facilityPreset: FacilityPreset;
+  bufferAngleBrush: BufferOrientationDeg | 'auto';
 
   annotationKindBrush: AnnotationKind;
   annotationTextBrush: string;
@@ -188,6 +193,7 @@ interface EditorStore {
   setTrackEdgeKindBrush: (kind: TrackEdgeKind) => void;
   setTrackElevationBrush: (elev: number) => void;
   setFacilityPreset: (preset: FacilityPreset) => void;
+  setBufferAngleBrush: (angle: BufferOrientationDeg | 'auto') => void;
   setAnnotationKindBrush: (kind: AnnotationKind) => void;
   setAnnotationTextBrush: (text: string) => void;
   setAnnotationAngleBrush: (angle: OrientationDeg) => void;
@@ -321,7 +327,7 @@ interface EditorStore {
   ) => void;
   updateTrackNode: (
     nodeId: EntityId,
-    patch: Partial<Pick<TrackNode, 'x' | 'y' | 'kind' | 'portal'>>,
+    patch: Partial<Pick<TrackNode, 'x' | 'y' | 'kind' | 'portal' | 'bufferAngle'>>,
   ) => void;
   flipPortalNode: (nodeId: EntityId) => void;
   mergeSelectedVirtualNode: (nodeId: EntityId) => void;
@@ -524,6 +530,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     trackElevationBrush: -2,
 
     facilityPreset: 'single_backslash',
+    bufferAngleBrush: 'auto',
 
     annotationKindBrush: 'distance',
     annotationTextBrush: '1200',
@@ -594,6 +601,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setTrackEdgeKindBrush: (trackEdgeKindBrush) => set({ trackEdgeKindBrush }),
     setTrackElevationBrush: (trackElevationBrush) => set({ trackElevationBrush }),
     setFacilityPreset: (facilityPreset) => set({ facilityPreset, tool: 'facility' }),
+    setBufferAngleBrush: (bufferAngleBrush) => set({ bufferAngleBrush }),
     setAnnotationKindBrush: (annotationKindBrush) =>
       set({
         annotationKindBrush,
@@ -1118,15 +1126,27 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
       if (s.facilityPreset === 'buffer') {
         let bufId: EntityId | null = null;
+        let resolvedAngle: BufferOrientationDeg = 0;
         mutateWithHistory(set, (draft) => {
           const node = ensureTrackNodeAtGrid(draft, ix, iy);
           if (node.kind !== 'port') {
             node.kind = 'buffer';
+            if (s.bufferAngleBrush === 'auto') {
+              node.bufferAngle = undefined;
+              resolvedAngle = inferBufferAngle(draft, node);
+              node.bufferAngle = resolvedAngle;
+            } else {
+              resolvedAngle = s.bufferAngleBrush;
+              node.bufferAngle = resolvedAngle;
+            }
             bufId = node.id;
           }
         });
         if (bufId !== null) {
-          set({ selection: { kind: 'node', id: bufId }, toastMessage: '已放置车挡' });
+          set({
+            selection: { kind: 'node', id: bufId },
+            toastMessage: `已放置车挡（${resolvedAngle}°，按 F 可循环切换 0°/45°/90°/135°）`,
+          });
         }
         return;
       }
@@ -1559,8 +1579,17 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           if (patch.kind === 'portal' && !n.portal) {
             n.portal = { aboveGroundAngle: 0, span: 'single' };
           }
+          if (patch.kind === 'buffer' && n.bufferAngle === undefined) {
+            n.bufferAngle = inferBufferAngle(draft, n);
+          }
         }
         if (patch.portal !== undefined) n.portal = patch.portal;
+        if ('bufferAngle' in patch) {
+          n.bufferAngle =
+            patch.bufferAngle !== undefined
+              ? normalizeBufferOrientation(patch.bufferAngle)
+              : undefined;
+        }
         syncTrackNodeKinds(draft);
       });
     },
@@ -1568,8 +1597,15 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     flipPortalNode: (nodeId) => {
       mutateWithHistory(set, (draft) => {
         const n = draft.trackNodes[nodeId];
-        if (!n || n.kind !== 'portal' || !n.portal) return;
-        n.portal.aboveGroundAngle = oppositeOrientation(n.portal.aboveGroundAngle);
+        if (!n) return;
+        if (n.kind === 'portal' && n.portal) {
+          n.portal.aboveGroundAngle = oppositeOrientation(n.portal.aboveGroundAngle);
+        } else if (n.kind === 'buffer') {
+          const curr = inferBufferAngle(draft, n);
+          const idx = BUFFER_ORIENTATIONS.indexOf(curr);
+          n.bufferAngle =
+            BUFFER_ORIENTATIONS[(idx + 1) % BUFFER_ORIENTATIONS.length];
+        }
       });
     },
 

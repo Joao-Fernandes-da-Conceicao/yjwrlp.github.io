@@ -4,7 +4,7 @@ import {
   RailLineProject,
   TrackNode,
 } from '../../core/schema/types';
-import { getEdgeEffectiveColor, vectorToOrientation } from '../../core/geometry/grid';
+import { getEdgeEffectiveColor, inferBufferAngle } from '../../core/geometry/grid';
 
 interface PortalBracketProps {
   node: TrackNode;
@@ -79,21 +79,12 @@ export const BufferStopSvg: React.FC<BufferStopProps> = React.memo(
     const px = node.x * gridCellPx;
     const py = node.y * gridCellPx;
 
-    // Infer orientation from incident edge
+    // Resolve buffer orientation (explicit 0/45/90/135 or inferred from incident edge)
     const inc = Object.values(project.trackEdges).find(
       (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
     );
-    let angle = 0;
-    let color = '#0f172a';
-    if (inc) {
-      color = getEdgeEffectiveColor(project, inc);
-      const otherId =
-        inc.sourceNodeId === node.id ? inc.targetNodeId : inc.sourceNodeId;
-      const other = project.trackNodes[otherId];
-      if (other) {
-        angle = vectorToOrientation(node.x - other.x, node.y - other.y);
-      }
-    }
+    const color = inc ? getEdgeEffectiveColor(project, inc) : '#0f172a';
+    const angle = inferBufferAngle(project, node);
 
     return (
       <g

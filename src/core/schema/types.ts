@@ -11,6 +11,8 @@ export type SoftRefId = number;
 export const UNBOUND_ID: SoftRefId = 0;
 
 export type OrientationDeg = 0 | 45 | 90 | 135 | 180 | 225 | 270 | 315;
+/** Buffer stop has 180° rotational symmetry, so 4 distinct orientations: 0°, 45°, 90°, 135° */
+export type BufferOrientationDeg = 0 | 45 | 90 | 135;
 export type OpacityMode = 'solid' | 'translucent' | 'transparent';
 export type TrackStyle = 'solid' | 'dashed' | 'dotted';
 export type BoardingMode = 'both' | 'board_only' | 'alight_only' | 'closed';
@@ -191,6 +193,8 @@ export interface TrackNode {
   };
   /** For kind === 'portal', above-ground (inside) / underground (outside) bracket metadata */
   portal?: PortalMeta;
+  /** For kind === 'buffer', explicit orientation (0 | 45 | 90 | 135 deg); undefined = auto-infer from incident edge */
+  bufferAngle?: BufferOrientationDeg;
 }
 
 /** Underlying track graph edge */

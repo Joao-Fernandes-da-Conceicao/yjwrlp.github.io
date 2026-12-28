@@ -5,12 +5,15 @@ import {
   UNBOUND_ID,
 } from '../src/core/schema/types';
 import {
+  BUFFER_ORIENTATIONS,
   computeOctilinearGridPoints,
   computeParallelTrackWaypoints,
   getCrossPlatformPairEffectiveThickness,
   getOrientationVectors,
   getPlatformAxialSpan,
   getPlatformEffectiveThickness,
+  inferBufferAngle,
+  normalizeBufferOrientation,
   ORIENTATIONS,
   syncAllPlatformPorts,
   trimPolylineEnds,
@@ -812,5 +815,34 @@ describe('Core integer-grid platform & track model', () => {
       { x: 50, y: 0 },
       { x: 50, y: 45 },
     ]);
+  });
+
+  it('supports 4 buffer stop orientations (0, 45, 90, 135 deg) with explicit override and edge inference', () => {
+    expect(BUFFER_ORIENTATIONS).toEqual([0, 45, 90, 135]);
+    expect(normalizeBufferOrientation(180)).toBe(0);
+    expect(normalizeBufferOrientation(225)).toBe(45);
+    expect(normalizeBufferOrientation(270)).toBe(90);
+    expect(normalizeBufferOrientation(315)).toBe(135);
+
+    const project = createEmptyProject();
+    // Diagonal 45° track ending at (10, 10)
+    const eIds = connectGridPointsOctilinear(
+      project,
+      { x: 4, y: 4 },
+      { x: 10, y: 10 },
+      { color: '#2563eb' },
+    );
+    const endNodeId = project.trackEdges[eIds[0]].targetNodeId;
+    const node = project.trackNodes[endNodeId];
+    node.kind = 'buffer';
+
+    // Without explicit bufferAngle, infers 45° from incident diagonal edge
+    expect(inferBufferAngle(project, node)).toBe(45);
+
+    // Explicit bufferAngle overrides inference for all 4 types (0, 45, 90, 135)
+    for (const deg of BUFFER_ORIENTATIONS) {
+      node.bufferAngle = deg;
+      expect(inferBufferAngle(project, node)).toBe(deg);
+    }
   });
 });

@@ -878,4 +878,91 @@ describe('Core integer-grid platform & track model', () => {
     expect(mergeVirtualNode(project, arrowNode!.id)).toBe(true);
     expect(Object.keys(project.trackEdges)).toHaveLength(1);
   });
+
+  it('attaches new platforms to an existing target station and reuses matching non-zero LineNode', () => {
+    const project = createEmptyProject();
+    const line1 = allocId(project);
+    project.lines[line1] = {
+      id: line1,
+      name: '1号线',
+      color: '#e5a100',
+      textColor: 'black',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+    const line2 = allocId(project);
+    project.lines[line2] = {
+      id: line2,
+      name: '2号线',
+      color: '#1d6fd6',
+      textColor: 'white',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+
+    // 1. Place initial station with Line 1
+    const first = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 20,
+      lineId: line1,
+      stationName: '换乘枢纽站',
+    });
+    const stId = first.stationId;
+    const ln1Id = first.lineNodeIds[0];
+    expect(Object.keys(project.stations)).toHaveLength(1);
+
+    // 2. Place another Line 1 platform targeting the SAME station -> MUST reuse ln1Id!
+    const secondSameLine = placeStationTemplate(project, {
+      preset: 'single_side',
+      x: 20,
+      y: 26,
+      lineId: line1,
+      stationId: stId,
+    });
+    expect(secondSameLine.stationId).toBe(stId);
+    expect(secondSameLine.lineNodeIds).toEqual([ln1Id]);
+    expect(secondSameLine.reusedLineNodeIds).toEqual([ln1Id]);
+    expect(Object.keys(project.stations)).toHaveLength(1);
+    expect(Object.keys(project.lineNodes)).toHaveLength(1);
+    expect(project.platforms[secondSameLine.platformIds[0]].lineNodeId).toBe(ln1Id);
+
+    // 3. Place a Line 2 platform targeting the SAME station -> creates a new LineNode under stId
+    const thirdDiffLine = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 34,
+      lineId: line2,
+      stationId: stId,
+    });
+    expect(thirdDiffLine.stationId).toBe(stId);
+    expect(thirdDiffLine.reusedLineNodeIds).toEqual([]);
+    expect(thirdDiffLine.lineNodeIds[0]).not.toBe(ln1Id);
+    expect(project.lineNodes[thirdDiffLine.lineNodeIds[0]].stationId).toBe(stId);
+    expect(project.lineNodes[thirdDiffLine.lineNodeIds[0]].lineId).toBe(line2);
+    expect(Object.keys(project.stations)).toHaveLength(1);
+    expect(Object.keys(project.lineNodes)).toHaveLength(2);
+
+    // 4. Place two unbound (lineId = 0) platforms targeting the SAME station -> 0 is NEVER reused as grouping key
+    const unboundA = placeStationTemplate(project, {
+      preset: 'single_side',
+      x: 20,
+      y: 42,
+      lineId: UNBOUND_ID,
+      color: '#64748b',
+      stationId: stId,
+    });
+    const unboundB = placeStationTemplate(project, {
+      preset: 'single_side',
+      x: 20,
+      y: 46,
+      lineId: UNBOUND_ID,
+      color: '#64748b',
+      stationId: stId,
+    });
+    expect(unboundA.stationId).toBe(stId);
+    expect(unboundB.stationId).toBe(stId);
+    expect(unboundB.reusedLineNodeIds).toEqual([]);
+    expect(unboundA.lineNodeIds[0]).not.toBe(unboundB.lineNodeIds[0]);
+  });
 });

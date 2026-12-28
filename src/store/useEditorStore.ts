@@ -135,6 +135,8 @@ interface EditorStore {
   stationPreset: StationTemplateKind;
   placeOrientation: OrientationDeg;
   placeCreateStation: boolean;
+  /** Target existing station ID for newly placed platforms (0 = create new station or standalone per placeCreateStation) */
+  placeTargetStationId: SoftRefId;
 
   trackDrawMode: 'single' | 'double';
   routingBias: RoutingBias;
@@ -156,10 +158,16 @@ interface EditorStore {
   activeColor: string;
   activeTextColor: LineTextColor;
   activeCarCount: number;
+  /** Independent free/unbound brush settings (lineId = 0); unaffected by switching registered lines */
+  freeBrushColor: string;
+  freeBrushTextColor: LineTextColor;
+  freeBrushCarCount: number;
 
   activeLineBId: SoftRefId;
   activeColorB: string;
   activeCarCountB: number;
+  freeBrushColorB: string;
+  freeBrushCarCountB: number;
   crossAlignmentBrush: CrossPlatformAlignment;
   crossSeparatedBrush: boolean;
 
@@ -192,6 +200,7 @@ interface EditorStore {
   setStationPreset: (preset: StationTemplateKind) => void;
   setPlaceOrientation: (angle: OrientationDeg) => void;
   setPlaceCreateStation: (v: boolean) => void;
+  setPlaceTargetStationId: (stationId: SoftRefId) => void;
   setTrackDrawMode: (mode: 'single' | 'double') => void;
   setRoutingBias: (bias: RoutingBias) => void;
   cycleRoutingBias: () => void;
@@ -548,6 +557,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     stationPreset: 'island',
     placeOrientation: 0,
     placeCreateStation: true,
+    placeTargetStationId: UNBOUND_ID,
 
     trackDrawMode: 'single',
     routingBias: 'near_source',
@@ -566,13 +576,18 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     annotationAngleBrush: 0,
 
     activeLineId: firstLineId,
-    activeColor: demo.lines[firstLineId]?.color ?? '#1d6fd6',
+    activeColor: demo.lines[firstLineId]?.color ?? '#64748b',
     activeTextColor: demo.lines[firstLineId]?.textColor ?? 'white',
     activeCarCount: demo.lines[firstLineId]?.carCount ?? 6,
+    freeBrushColor: '#64748b',
+    freeBrushTextColor: 'white',
+    freeBrushCarCount: 6,
 
     activeLineBId: secondLineId,
     activeColorB: demo.lines[secondLineId]?.color ?? '#ea580c',
     activeCarCountB: demo.lines[secondLineId]?.carCount ?? 7,
+    freeBrushColorB: '#ea580c',
+    freeBrushCarCountB: 7,
     crossAlignmentBrush: 'center',
     crossSeparatedBrush: false,
 
@@ -595,7 +610,16 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setTool: (tool) => set({ tool }),
     setStationPreset: (stationPreset) => set({ stationPreset, tool: 'place_station' }),
     setPlaceOrientation: (placeOrientation) => set({ placeOrientation }),
-    setPlaceCreateStation: (placeCreateStation) => set({ placeCreateStation }),
+    setPlaceCreateStation: (placeCreateStation) =>
+      set({ placeCreateStation, placeTargetStationId: UNBOUND_ID }),
+    setPlaceTargetStationId: (placeTargetStationId) =>
+      set((s) => ({
+        placeTargetStationId:
+          placeTargetStationId !== UNBOUND_ID &&
+          s.project.stations[placeTargetStationId]
+            ? placeTargetStationId
+            : UNBOUND_ID,
+      })),
     setTrackDrawMode: (trackDrawMode) => set({ trackDrawMode }),
     setRoutingBias: (routingBias) =>
       set({
@@ -645,33 +669,98 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     toggleDistances: () => set((s) => ({ showDistances: !s.showDistances })),
     setActiveLine: (lineId) =>
       set((s) => {
-        const line = lineId !== UNBOUND_ID ? s.project.lines[lineId] : null;
+        if (lineId === UNBOUND_ID) {
+          return {
+            activeLineId: UNBOUND_ID,
+            activeColor: s.freeBrushColor,
+            activeTextColor: s.freeBrushTextColor,
+            activeCarCount: s.freeBrushCarCount,
+          };
+        }
+        const line = s.project.lines[lineId];
+        if (!line) {
+          return {
+            activeLineId: UNBOUND_ID,
+            activeColor: s.freeBrushColor,
+            activeTextColor: s.freeBrushTextColor,
+            activeCarCount: s.freeBrushCarCount,
+          };
+        }
         return {
           activeLineId: lineId,
-          activeColor: line ? line.color : s.activeColor,
-          activeTextColor: line ? line.textColor : s.activeTextColor,
-          activeCarCount: line ? line.carCount : s.activeCarCount,
+          activeColor: line.color,
+          activeTextColor: line.textColor,
+          activeCarCount: line.carCount,
         };
       }),
-    setActiveColor: (activeColor) => set({ activeColor }),
-    setActiveTextColor: (activeTextColor) => set({ activeTextColor }),
-    setActiveCarCount: (activeCarCount) =>
-      set({ activeCarCount: Math.max(1, Math.min(24, Math.round(activeCarCount))) }),
+    setActiveColor: (color) =>
+      set((s) => ({
+        freeBrushColor: color,
+        activeColor: s.activeLineId === UNBOUND_ID ? color : s.activeColor,
+      })),
+    setActiveTextColor: (tc) =>
+      set((s) => ({
+        freeBrushTextColor: tc,
+        activeTextColor: s.activeLineId === UNBOUND_ID ? tc : s.activeTextColor,
+      })),
+    setActiveCarCount: (cars) =>
+      set((s) => {
+        const clamped = Math.max(1, Math.min(24, Math.round(cars)));
+        return {
+          freeBrushCarCount: clamped,
+          activeCarCount:
+            s.activeLineId === UNBOUND_ID ? clamped : s.activeCarCount,
+        };
+      }),
     setActiveLineB: (lineId) =>
       set((s) => {
-        const line = lineId !== UNBOUND_ID ? s.project.lines[lineId] : null;
+        if (lineId === UNBOUND_ID) {
+          return {
+            activeLineBId: UNBOUND_ID,
+            activeColorB: s.freeBrushColorB,
+            activeCarCountB: s.freeBrushCarCountB,
+          };
+        }
+        const line = s.project.lines[lineId];
+        if (!line) {
+          return {
+            activeLineBId: UNBOUND_ID,
+            activeColorB: s.freeBrushColorB,
+            activeCarCountB: s.freeBrushCarCountB,
+          };
+        }
         return {
           activeLineBId: lineId,
-          activeColorB: line ? line.color : s.activeColorB,
-          activeCarCountB: line ? line.carCount : s.activeCarCountB,
+          activeColorB: line.color,
+          activeCarCountB: line.carCount,
         };
       }),
-    setActiveColorB: (activeColorB) => set({ activeColorB }),
-    setActiveCarCountB: (activeCarCountB) =>
-      set({ activeCarCountB: Math.max(1, Math.min(24, Math.round(activeCarCountB))) }),
+    setActiveColorB: (color) =>
+      set((s) => ({
+        freeBrushColorB: color,
+        activeColorB: s.activeLineBId === UNBOUND_ID ? color : s.activeColorB,
+      })),
+    setActiveCarCountB: (cars) =>
+      set((s) => {
+        const clamped = Math.max(1, Math.min(24, Math.round(cars)));
+        return {
+          freeBrushCarCountB: clamped,
+          activeCarCountB:
+            s.activeLineBId === UNBOUND_ID ? clamped : s.activeCarCountB,
+        };
+      }),
     setCrossAlignmentBrush: (crossAlignmentBrush) => set({ crossAlignmentBrush }),
     setCrossSeparatedBrush: (crossSeparatedBrush) => set({ crossSeparatedBrush }),
-    setSelection: (selection) => set({ selection }),
+    setSelection: (selection) =>
+      set((s) => {
+        if (selection?.kind === 'station' && s.project.stations[selection.id]) {
+          return { selection, placeTargetStationId: selection.id };
+        }
+        if (selection === null) {
+          return { selection: null, placeTargetStationId: UNBOUND_ID };
+        }
+        return { selection };
+      }),
     selectTrackChain: (edgeId) => {
       const chain = findChainContainingEdge(get().project, edgeId);
       set({
@@ -786,9 +875,13 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         past: [],
         future: [],
         selection: null,
+        placeTargetStationId: UNBOUND_ID,
         activeLineId: firstId,
-        activeColor: project.lines[firstId]?.color ?? '#1d6fd6',
-        activeCarCount: project.lines[firstId]?.carCount ?? 6,
+        activeColor: project.lines[firstId]?.color ?? get().freeBrushColor,
+        activeTextColor:
+          project.lines[firstId]?.textColor ?? get().freeBrushTextColor,
+        activeCarCount:
+          project.lines[firstId]?.carCount ?? get().freeBrushCarCount,
         lastBindReport: null,
         toastMessage: `已加载并保存工程：${project.title}`,
       });
@@ -809,9 +902,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         past: [],
         future: [],
         selection: null,
+        placeTargetStationId: UNBOUND_ID,
         activeLineId: firstId,
-        activeColor: loaded.project.lines[firstId]?.color ?? '#1d6fd6',
-        activeCarCount: loaded.project.lines[firstId]?.carCount ?? 6,
+        activeColor:
+          loaded.project.lines[firstId]?.color ?? get().freeBrushColor,
+        activeTextColor:
+          loaded.project.lines[firstId]?.textColor ?? get().freeBrushTextColor,
+        activeCarCount:
+          loaded.project.lines[firstId]?.carCount ?? get().freeBrushCarCount,
         saveStatus: 'saved',
         isSaveModalOpen: false,
         toastMessage: `已切换至存档：${loaded.project.title}`,
@@ -836,9 +934,13 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         past: [],
         future: [],
         selection: null,
+        placeTargetStationId: UNBOUND_ID,
         activeLineId: firstId,
-        activeColor: nextProj.lines[firstId]?.color ?? '#1d6fd6',
-        activeCarCount: nextProj.lines[firstId]?.carCount ?? 6,
+        activeColor: nextProj.lines[firstId]?.color ?? get().freeBrushColor,
+        activeTextColor:
+          nextProj.lines[firstId]?.textColor ?? get().freeBrushTextColor,
+        activeCarCount:
+          nextProj.lines[firstId]?.carCount ?? get().freeBrushCarCount,
         viewport:
           kind === 'demo'
             ? { panX: 30, panY: 56, zoom: 0.62 }
@@ -915,8 +1017,13 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         past: [],
         future: [],
         selection: null,
+        placeTargetStationId: UNBOUND_ID,
         activeLineId: firstId,
-        activeColor: fresh.lines[firstId]?.color ?? '#1d6fd6',
+        activeColor: fresh.lines[firstId]?.color ?? get().freeBrushColor,
+        activeTextColor:
+          fresh.lines[firstId]?.textColor ?? get().freeBrushTextColor,
+        activeCarCount:
+          fresh.lines[firstId]?.carCount ?? get().freeBrushCarCount,
         viewport: { panX: 30, panY: 56, zoom: 0.62 },
         toastMessage: '已重置当前存档为大湾区示范图',
       });
@@ -933,9 +1040,11 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         past: [],
         future: [],
         selection: null,
+        placeTargetStationId: UNBOUND_ID,
         activeLineId: UNBOUND_ID,
-        activeColor: '#1d6fd6',
-        activeCarCount: 6,
+        activeColor: get().freeBrushColor,
+        activeTextColor: get().freeBrushTextColor,
+        activeCarCount: get().freeBrushCarCount,
         viewport: { panX: 180, panY: 160, zoom: 1 },
         toastMessage: '已清空当前存档为空白画布（游离画笔 lineId = 0）',
       });
@@ -991,6 +1100,12 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     placeStationAt: (gx, gy) => {
       const s = get();
       let placedSel: SelectionTarget | null = null;
+      let toast: string | null = null;
+      const targetStId =
+        s.placeTargetStationId !== UNBOUND_ID &&
+        s.project.stations[s.placeTargetStationId]
+          ? s.placeTargetStationId
+          : UNBOUND_ID;
       mutateWithHistory(set, (draft) => {
         const res = placeStationTemplate(draft, {
           preset: s.stationPreset,
@@ -1001,6 +1116,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           color: s.activeColor,
           textColor: s.activeTextColor,
           carCount: s.activeCarCount,
+          stationId: targetStId,
           createStation: s.placeCreateStation,
           zLayer: s.trackElevationBrush,
           lineBId: s.activeLineBId,
@@ -1009,13 +1125,29 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           alignment: s.crossAlignmentBrush,
           isSeparated: s.crossSeparatedBrush,
         });
+        if (targetStId !== UNBOUND_ID) {
+          const stName = draft.stations[targetStId]?.name ?? `#${targetStId}`;
+          if (res.reusedLineNodeIds.length > 0) {
+            toast = `已挂靠至「${stName}」（复用已有线路节点 #${res.reusedLineNodeIds.join(', #')}）`;
+          } else {
+            toast = `已挂靠至「${stName}」（新建站内线路节点）`;
+          }
+        }
         if (res.crossPlatformPairId) {
           placedSel = { kind: 'pair', id: res.crossPlatformPairId };
         } else if (res.platformIds.length > 0) {
           placedSel = { kind: 'platform', id: res.platformIds[0] };
         }
       });
-      set({ selection: placedSel });
+      set((curr) => ({
+        selection: placedSel,
+        placeTargetStationId:
+          curr.placeTargetStationId !== UNBOUND_ID &&
+          curr.project.stations[curr.placeTargetStationId]
+            ? curr.placeTargetStationId
+            : UNBOUND_ID,
+        ...(toast ? { toastMessage: toast } : {}),
+      }));
     },
 
     placeAnnotationAt: (gx, gy) => {
@@ -1342,7 +1474,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         sub.edgeIds.length +
         annIds.length;
       if (total === 0) {
-        set({ selection: null });
+        set((curr) => ({
+        selection: null,
+        placeTargetStationId:
+          curr.placeTargetStationId !== UNBOUND_ID &&
+          curr.project.stations[curr.placeTargetStationId]
+            ? curr.placeTargetStationId
+            : UNBOUND_ID,
+      }));
         return;
       }
       set({
@@ -1474,7 +1613,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           delete draft.stations[sel.id];
         }
       });
-      set({ selection: null });
+      set((curr) => ({
+        selection: null,
+        placeTargetStationId:
+          curr.placeTargetStationId !== UNBOUND_ID &&
+          curr.project.stations[curr.placeTargetStationId]
+            ? curr.placeTargetStationId
+            : UNBOUND_ID,
+      }));
     },
 
     createLine: (name, color, carCount, trainTypeLabel, subName, textColor = 'white') => {
@@ -1516,7 +1662,11 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       if (s.activeLineId === lineId) {
         const updated = s.project.lines[lineId];
         if (updated) {
-          set({ activeColor: updated.color, activeCarCount: updated.carCount });
+          set({
+            activeColor: updated.color,
+            activeTextColor: updated.textColor,
+            activeCarCount: updated.carCount,
+          });
         }
       }
     },
@@ -1526,8 +1676,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         deleteLine(draft, lineId);
         syncAllPlatformPorts(draft);
       });
-      if (get().activeLineId === lineId) {
-        set({ activeLineId: UNBOUND_ID });
+      const s = get();
+      if (s.activeLineId === lineId) {
+        set({
+          activeLineId: UNBOUND_ID,
+          activeColor: s.freeBrushColor,
+          activeTextColor: s.freeBrushTextColor,
+          activeCarCount: s.freeBrushCarCount,
+        });
       }
     },
 
@@ -1775,7 +1931,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       // Clear selection if this LineNode itself got pruned (empty)
       const sel = get().selection;
       if (sel?.kind === 'lineNode' && !get().project.lineNodes[sel.id]) {
-        set({ selection: null });
+        set((curr) => ({
+        selection: null,
+        placeTargetStationId:
+          curr.placeTargetStationId !== UNBOUND_ID &&
+          curr.project.stations[curr.placeTargetStationId]
+            ? curr.placeTargetStationId
+            : UNBOUND_ID,
+      }));
       }
     },
 
@@ -1800,7 +1963,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       });
       const sel = get().selection;
       if (sel?.kind === 'lineNode' && sel.id === lineNodeId) {
-        set({ selection: null });
+        set((curr) => ({
+        selection: null,
+        placeTargetStationId:
+          curr.placeTargetStationId !== UNBOUND_ID &&
+          curr.project.stations[curr.placeTargetStationId]
+            ? curr.placeTargetStationId
+            : UNBOUND_ID,
+      }));
       }
       set({
         toastMessage: cascadePlatforms

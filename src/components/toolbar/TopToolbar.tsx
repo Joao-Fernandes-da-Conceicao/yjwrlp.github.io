@@ -29,11 +29,17 @@ import {
   Type,
   Undo2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useEditorStore, FacilityPreset } from '../../store/useEditorStore';
 import { StationTemplateKind } from '../../core/macros/templates';
-import { BufferOrientationDeg, OrientationDeg } from '../../core/schema/types';
+import {
+  BufferOrientationDeg,
+  OrientationDeg,
+  UNBOUND_ID,
+} from '../../core/schema/types';
 import { BUFFER_ORIENTATIONS, ORIENTATIONS } from '../../core/geometry/grid';
+import { sortStationsNatural } from '../../core/utils/sort';
 import {
   downloadBlob,
   exportPngFile,
@@ -77,6 +83,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const stationPreset = useEditorStore((s) => s.stationPreset);
   const placeOrientation = useEditorStore((s) => s.placeOrientation);
   const placeCreateStation = useEditorStore((s) => s.placeCreateStation);
+  const placeTargetStationId = useEditorStore((s) => s.placeTargetStationId);
   const trackDrawMode = useEditorStore((s) => s.trackDrawMode);
   const routingBias = useEditorStore((s) => s.routingBias);
   const trackStyleBrush = useEditorStore((s) => s.trackStyleBrush);
@@ -107,6 +114,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setStationPreset = useEditorStore((s) => s.setStationPreset);
   const setPlaceOrientation = useEditorStore((s) => s.setPlaceOrientation);
   const setPlaceCreateStation = useEditorStore((s) => s.setPlaceCreateStation);
+  const setPlaceTargetStationId = useEditorStore((s) => s.setPlaceTargetStationId);
   const setTrackDrawMode = useEditorStore((s) => s.setTrackDrawMode);
   const setRoutingBias = useEditorStore((s) => s.setRoutingBias);
   const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
@@ -484,14 +492,66 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1 text-slate-600 cursor-pointer ml-1">
-                <input
-                  type="checkbox"
-                  checked={placeCreateStation}
-                  onChange={(e) => setPlaceCreateStation(e.target.checked)}
-                />
-                <span>同时创建地铁站外壳（取消则放游离站台 id=0）</span>
-              </label>
+              {(() => {
+                const sortedStations = sortStationsNatural(
+                  Object.values(project.stations),
+                );
+                const activeTargetStation =
+                  placeTargetStationId !== UNBOUND_ID
+                    ? project.stations[placeTargetStationId]
+                    : null;
+                const selectVal = activeTargetStation
+                  ? String(activeTargetStation.id)
+                  : placeCreateStation
+                    ? '__new__'
+                    : '__none__';
+                return (
+                  <div className="flex items-center gap-1 ml-1">
+                    <span className="text-slate-600">归属车站</span>
+                    <select
+                      value={selectVal}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '__new__') {
+                          setPlaceCreateStation(true);
+                        } else if (v === '__none__') {
+                          setPlaceCreateStation(false);
+                        } else {
+                          setPlaceTargetStationId(Number(v));
+                        }
+                      }}
+                      className={`border rounded px-1.5 py-0.5 text-xs max-w-[180px] ${
+                        activeTargetStation
+                          ? 'bg-blue-50 border-blue-400 text-blue-800 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                      title="选中任意地铁站后自动默认挂靠该站；同站且同指定线路时优先复用已有线路节点"
+                    >
+                      <option value="__new__">新建地铁站</option>
+                      <option value="__none__">不归站（游离 id=0）</option>
+                      {sortedStations.length > 0 && (
+                        <optgroup label="挂靠到已有地铁站">
+                          {sortedStations.map((st) => (
+                            <option key={st.id} value={String(st.id)}>
+                              #{st.id} {st.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    {activeTargetStation && (
+                      <button
+                        type="button"
+                        onClick={() => setPlaceCreateStation(true)}
+                        className="p-0.5 rounded text-blue-600 hover:bg-blue-100 cursor-pointer"
+                        title="取消挂靠，改为新建地铁站"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           )}
 

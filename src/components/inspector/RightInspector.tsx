@@ -45,6 +45,8 @@ export const RightInspector: React.FC = () => {
   const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
 
   const setSelection = useEditorStore((s) => s.setSelection);
+  const setTool = useEditorStore((s) => s.setTool);
+  const setPlaceTargetStationId = useEditorStore((s) => s.setPlaceTargetStationId);
   const selectTrackChain = useEditorStore((s) => s.selectTrackChain);
   const copySelection = useEditorStore((s) => s.copySelection);
   const duplicateSelection = useEditorStore((s) => s.duplicateSelection);
@@ -1899,8 +1901,24 @@ export const RightInspector: React.FC = () => {
           if (!st) return null;
           return (
             <div className="space-y-3">
-              <div className="font-semibold text-slate-800">
-                地铁站 #{st.id}
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800">
+                  地铁站 #{st.id}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaceTargetStationId(st.id);
+                    setTool('place_station');
+                  }}
+                  className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 text-[11px] font-medium cursor-pointer"
+                  title="切换到放站台工具，新放置的站台将默认挂靠至本站（同线路自动复用站内线路节点）"
+                >
+                  + 放站台到此站
+                </button>
+              </div>
+              <div className="text-[11px] px-2 py-1 rounded bg-blue-50/70 border border-blue-200/80 text-blue-800">
+                已选定本站：切换到「放站台 (S)」时新站台将默认挂靠本站（可在顶部栏切换）。
               </div>
               <label className="block">
                 <span className="text-slate-500">站名</span>

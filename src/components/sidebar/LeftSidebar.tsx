@@ -36,12 +36,13 @@ export const LeftSidebar: React.FC = () => {
 
   const project = useEditorStore((s) => s.project);
   const activeLineId = useEditorStore((s) => s.activeLineId);
-  const activeColor = useEditorStore((s) => s.activeColor);
-  const activeTextColor = useEditorStore((s) => s.activeTextColor);
-  const activeCarCount = useEditorStore((s) => s.activeCarCount);
+  const freeBrushColor = useEditorStore((s) => s.freeBrushColor);
+  const freeBrushTextColor = useEditorStore((s) => s.freeBrushTextColor);
+  const freeBrushCarCount = useEditorStore((s) => s.freeBrushCarCount);
   const activeLineBId = useEditorStore((s) => s.activeLineBId);
   const activeColorB = useEditorStore((s) => s.activeColorB);
   const activeCarCountB = useEditorStore((s) => s.activeCarCountB);
+  const placeTargetStationId = useEditorStore((s) => s.placeTargetStationId);
   const crossAlignmentBrush = useEditorStore((s) => s.crossAlignmentBrush);
   const crossSeparatedBrush = useEditorStore((s) => s.crossSeparatedBrush);
   const stationPreset = useEditorStore((s) => s.stationPreset);
@@ -254,13 +255,14 @@ export const LeftSidebar: React.FC = () => {
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={activeColor}
+                  value={freeBrushColor}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => {
-                    setActiveLine(UNBOUND_ID);
                     setActiveColor(e.target.value);
+                    setActiveLine(UNBOUND_ID);
                   }}
                   className="w-7 h-6 rounded border border-slate-300 cursor-pointer"
+                  title="游离线路独立配色（不受切换指定线路影响）"
                 />
                 <label
                   className="flex items-center gap-1 text-slate-600"
@@ -271,10 +273,10 @@ export const LeftSidebar: React.FC = () => {
                     type="number"
                     min={1}
                     max={20}
-                    value={activeCarCount}
+                    value={freeBrushCarCount}
                     onChange={(e) => {
-                      setActiveLine(UNBOUND_ID);
                       setActiveCarCount(Number(e.target.value));
+                      setActiveLine(UNBOUND_ID);
                     }}
                     className="w-12 px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
                   />
@@ -283,20 +285,20 @@ export const LeftSidebar: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    setActiveTextColor(freeBrushTextColor === 'white' ? 'black' : 'white');
                     setActiveLine(UNBOUND_ID);
-                    setActiveTextColor(activeTextColor === 'white' ? 'black' : 'white');
                   }}
                   className="px-1.5 py-0.5 rounded border border-slate-300 text-[10px] font-bold cursor-pointer"
                   style={{
-                    backgroundColor: activeColor,
-                    color: activeTextColor === 'black' ? '#000000' : '#ffffff',
+                    backgroundColor: freeBrushColor,
+                    color: freeBrushTextColor === 'black' ? '#000000' : '#ffffff',
                   }}
                   title="切换游离站台接口字体颜色（白色 / 黑色）"
                 >
-                  {activeTextColor === 'black' ? '黑字' : '白字'}
+                  {freeBrushTextColor === 'black' ? '黑字' : '白字'}
                 </button>
                 <span className="text-[11px] text-slate-400">
-                  → {activeCarCount * project.settings.gridsPerCar}格
+                  → {freeBrushCarCount * project.settings.gridsPerCar}格
                 </span>
               </div>
             </div>
@@ -728,10 +730,15 @@ export const LeftSidebar: React.FC = () => {
                           : '\uffff';
                       return compareZhNatural(nameA, nameB) || a.id - b.id;
                     });
+                  const isTargetSt = placeTargetStationId === st.id;
                   return (
                     <div
                       key={st.id}
-                      className="rounded-lg border border-slate-200 p-2 bg-slate-50/50 space-y-1"
+                      className={`rounded-lg border p-2 space-y-1 transition-colors ${
+                        isTargetSt
+                          ? 'border-blue-500 bg-blue-50/50'
+                          : 'border-slate-200 bg-slate-50/50'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <button
@@ -739,8 +746,15 @@ export const LeftSidebar: React.FC = () => {
                           className="min-w-0 flex-1 text-left font-semibold text-slate-800 hover:text-blue-600 cursor-pointer flex items-center justify-between gap-1"
                         >
                           <span className="truncate">{st.name}</span>
-                          <span className="text-[10px] text-slate-400 shrink-0">
-                            #{st.id}
+                          <span className="flex items-center gap-1 shrink-0">
+                            {isTargetSt && (
+                              <span className="text-[9px] px-1 py-0.25 rounded bg-blue-600 text-white font-medium">
+                                挂靠中
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-400">
+                              #{st.id}
+                            </span>
                           </span>
                         </button>
                         <button

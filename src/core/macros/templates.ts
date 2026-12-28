@@ -58,6 +58,8 @@ export interface PlaceStationOptions {
   textColor?: LineTextColor;
   carCount?: number;
   stationName?: string;
+  /** Optional existing station ID to attach newly placed platforms into (instead of creating a new Station) */
+  stationId?: SoftRefId;
   /** Whether to create a Station & LineNode wrapper (false = standalone unbound platforms with id 0) */
   createStation?: boolean;
   zLayer?: number;
@@ -77,6 +79,7 @@ export interface PlaceStationOptions {
 export interface PlacedStationResult {
   stationId: SoftRefId;
   lineNodeIds: EntityId[];
+  reusedLineNodeIds: EntityId[];
   platformIds: EntityId[];
   trackEdgeIds: EntityId[];
   crossPlatformPairId?: EntityId;
@@ -150,7 +153,13 @@ export function placeStationTemplate(
   const createStation = opts.createStation ?? true;
 
   let stationId: SoftRefId = UNBOUND_ID;
-  if (createStation) {
+  if (
+    opts.stationId &&
+    opts.stationId !== UNBOUND_ID &&
+    project.stations[opts.stationId]
+  ) {
+    stationId = opts.stationId;
+  } else if (createStation) {
     stationId = allocId(project);
     const station: StationEntity = {
       id: stationId,
@@ -162,11 +171,31 @@ export function placeStationTemplate(
   }
 
   const lineNodeIds: EntityId[] = [];
+  const reusedLineNodeIds: EntityId[] = [];
   const platformIds: EntityId[] = [];
   const trackEdgeIds: EntityId[] = [];
 
   const makeLineNode = (lnLineId: SoftRefId): SoftRefId => {
-    if (!createStation && lnLineId === UNBOUND_ID) return UNBOUND_ID;
+    if (stationId === UNBOUND_ID && lnLineId === UNBOUND_ID) return UNBOUND_ID;
+
+    // When attaching into an existing station with a concrete line (lnLineId > 0),
+    // reuse an existing LineNode in that station already bound to `lnLineId` before creating a new one.
+    // Never group or reuse on UNBOUND_ID (0).
+    if (stationId !== UNBOUND_ID && lnLineId !== UNBOUND_ID) {
+      const existingLn = Object.values(project.lineNodes).find(
+        (ln) => ln.stationId === stationId && ln.lineId === lnLineId,
+      );
+      if (existingLn) {
+        if (!lineNodeIds.includes(existingLn.id)) {
+          lineNodeIds.push(existingLn.id);
+        }
+        if (!reusedLineNodeIds.includes(existingLn.id)) {
+          reusedLineNodeIds.push(existingLn.id);
+        }
+        return existingLn.id;
+      }
+    }
+
     const id = allocId(project);
     const ln: LineNodeEntity = { id, stationId, lineId: lnLineId };
     project.lineNodes[id] = ln;
@@ -701,6 +730,7 @@ export function placeStationTemplate(
     return {
       stationId,
       lineNodeIds,
+      reusedLineNodeIds,
       platformIds,
       trackEdgeIds,
       crossPlatformPairId: pairId,
@@ -709,7 +739,13 @@ export function placeStationTemplate(
 
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
-  return { stationId, lineNodeIds, platformIds, trackEdgeIds };
+  return {
+    stationId,
+    lineNodeIds,
+    reusedLineNodeIds,
+    platformIds,
+    trackEdgeIds,
+  };
 }
 
 /**

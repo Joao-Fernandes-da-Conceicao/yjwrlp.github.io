@@ -1006,6 +1006,61 @@ export function rotatePlatform(
   syncAllPlatformPorts(project);
 }
 
+/**
+ * Targeted recursive upward pruning (NO global scan):
+ * 1) For each affected non-zero LineNode, if 0 platforms bind to it, delete the LineNode
+ *    and enqueue its former stationId.
+ * 2) For each affected non-zero Station (including stations enqueued in step 1), if 0 LineNodes
+ *    bind to it, delete the Station.
+ */
+export function pruneEmptyHierarchy(
+  project: RailLineProject,
+  candidateLineNodeIds: Iterable<SoftRefId> = [],
+  candidateStationIds: Iterable<SoftRefId> = [],
+): { deletedLineNodeIds: EntityId[]; deletedStationIds: EntityId[] } {
+  const deletedLineNodeIds: EntityId[] = [];
+  const deletedStationIds: EntityId[] = [];
+  const stationsToCheck = new Set<EntityId>();
+
+  for (const stId of candidateStationIds) {
+    if (stId !== UNBOUND_ID && project.stations[stId]) {
+      stationsToCheck.add(stId);
+    }
+  }
+
+  const checkedLNs = new Set<EntityId>();
+  for (const lnId of candidateLineNodeIds) {
+    if (lnId === UNBOUND_ID || checkedLNs.has(lnId)) continue;
+    checkedLNs.add(lnId);
+    const ln = project.lineNodes[lnId];
+    if (!ln) continue;
+
+    const hasPlatform = Object.values(project.platforms).some(
+      (p) => p.lineNodeId === lnId,
+    );
+    if (!hasPlatform) {
+      if (ln.stationId !== UNBOUND_ID) {
+        stationsToCheck.add(ln.stationId);
+      }
+      delete project.lineNodes[lnId];
+      deletedLineNodeIds.push(lnId);
+    }
+  }
+
+  for (const stId of stationsToCheck) {
+    if (!project.stations[stId]) continue;
+    const hasLineNode = Object.values(project.lineNodes).some(
+      (ln) => ln.stationId === stId,
+    );
+    if (!hasLineNode) {
+      delete project.stations[stId];
+      deletedStationIds.push(stId);
+    }
+  }
+
+  return { deletedLineNodeIds, deletedStationIds };
+}
+
 /** Delete a platform cleanly without corrupting shared Spanish tracks or other entities */
 export function deletePlatform(
   project: RailLineProject,
@@ -1013,6 +1068,7 @@ export function deletePlatform(
 ): void {
   const p = project.platforms[platformId];
   if (!p) return;
+  const origLineNodeId = p.lineNodeId;
 
   // Unbind any CrossPlatformPair referencing this platform
   for (const pair of Object.values(project.crossPlatformPairs)) {
@@ -1046,6 +1102,8 @@ export function deletePlatform(
   }
 
   delete project.platforms[platformId];
+  // Recursively prune vacated LineNode -> Station if now empty
+  pruneEmptyHierarchy(project, [origLineNodeId], []);
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
 }
@@ -1093,6 +1151,7 @@ export function deleteLineNode(
 ): void {
   const ln = project.lineNodes[lineNodeId];
   if (!ln) return;
+  const origStationId = ln.stationId;
 
   const members = Object.values(project.platforms).filter(
     (p) => p.lineNodeId === lineNodeId,
@@ -1112,6 +1171,8 @@ export function deleteLineNode(
   }
 
   delete project.lineNodes[lineNodeId];
+  // Check whether the former parent Station now has 0 LineNodes left
+  pruneEmptyHierarchy(project, [], [origStationId]);
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
 }
@@ -1160,6 +1221,8 @@ export function groupPlatformsIntoStation(
     notes: [],
   };
 
+  const affectedStations = new Set<SoftRefId>([stationId]);
+
   for (const p of validPlatforms) {
     if (p.lineNodeId === UNBOUND_ID) {
       const lnId = allocId(project);
@@ -1171,9 +1234,13 @@ export function groupPlatformsIntoStation(
       p.lineNodeId = lnId;
     } else {
       const ln = project.lineNodes[p.lineNodeId];
-      if (ln) ln.stationId = stationId;
+      if (ln) {
+        if (ln.stationId !== UNBOUND_ID) affectedStations.add(ln.stationId);
+        ln.stationId = stationId;
+      }
     }
   }
 
+  pruneEmptyHierarchy(project, [], affectedStations);
   return stationId;
 }

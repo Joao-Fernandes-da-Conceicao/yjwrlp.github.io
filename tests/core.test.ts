@@ -19,9 +19,11 @@ import {
   connectGridPointsOctilinear,
   deleteLineNode,
   deletePlatform,
+  groupPlatformsIntoStation,
   insertCrossoverAtGrid,
   mergeVirtualNode,
   placeStationTemplate,
+  pruneEmptyHierarchy,
   splitTrackEdgeAtGrid,
   upgradeIslandToSpanish,
 } from '../src/core/macros/templates';
@@ -424,5 +426,77 @@ describe('Core integer-grid platform & track model', () => {
     moveSubgraphByGridDelta(project, pasted, 5, -2);
     expect(project.platforms[pasted.platformIds[0]].x).toBe(beforeX + 5);
     expect(project.platforms[pasted.platformIds[0]].y).toBe(beforeY - 2);
+  });
+
+  it('recursively prunes empty LineNodes and Stations on delete/rebind without scanning unrelated entities', () => {
+    const project = createEmptyProject();
+
+    // Unrelated pre-existing empty Station & empty LineNode — must NOT be touched (no global scan!)
+    const unrelatedStId = allocId(project);
+    project.stations[unrelatedStId] = {
+      id: unrelatedStId,
+      name: '未触及空站',
+      labelOffset: { x: 0, y: -4 },
+      notes: [],
+    };
+    const unrelatedLnId = allocId(project);
+    project.lineNodes[unrelatedLnId] = {
+      id: unrelatedLnId,
+      stationId: UNBOUND_ID,
+      lineId: UNBOUND_ID,
+    };
+
+    // 1) Deleting the last platform of a station prunes its LineNode AND its Station recursively
+    const st1 = placeStationTemplate(project, {
+      preset: 'island',
+      x: 10,
+      y: 10,
+      stationName: '单站台站',
+    });
+    deletePlatform(project, st1.platformIds[0]);
+    expect(project.lineNodes[st1.lineNodeIds[0]]).toBeUndefined();
+    expect(project.stations[st1.stationId]).toBeUndefined();
+    // Unrelated empty entities remain untouched!
+    expect(project.stations[unrelatedStId]).toBeDefined();
+    expect(project.lineNodes[unrelatedLnId]).toBeDefined();
+
+    // 2) Rebinding Platform from Source Station -> Target Station prunes vacated Source LineNode & Station
+    const src = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 10,
+      stationName: '源车站',
+    });
+    const dst = placeStationTemplate(project, {
+      preset: 'island',
+      x: 40,
+      y: 10,
+      stationName: '目标车站',
+    });
+    const srcPlat = project.platforms[src.platformIds[0]];
+    const oldLnId = srcPlat.lineNodeId;
+    srcPlat.lineNodeId = dst.lineNodeIds[0];
+    pruneEmptyHierarchy(project, [oldLnId, dst.lineNodeIds[0]], []);
+
+    expect(project.lineNodes[oldLnId]).toBeUndefined();
+    expect(project.stations[src.stationId]).toBeUndefined();
+    expect(project.lineNodes[dst.lineNodeIds[0]]).toBeDefined();
+    expect(project.stations[dst.stationId]).toBeDefined();
+
+    // 3) Rebinding a LineNode to a newly grouped station prunes the vacated source station
+    const solo = placeStationTemplate(project, {
+      preset: 'double_side',
+      x: 60,
+      y: 10,
+      stationName: '将被搬空车站',
+    });
+    const newStationId = groupPlatformsIntoStation(
+      project,
+      solo.platformIds,
+      '迁移目标新站',
+    );
+    expect(newStationId).not.toBeNull();
+    expect(project.stations[solo.stationId]).toBeUndefined();
+    expect(project.stations[newStationId!]).toBeDefined();
   });
 });

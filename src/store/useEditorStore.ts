@@ -51,6 +51,7 @@ import {
   mergeVirtualNode,
   movePlatformsByGridDelta,
   placeStationTemplate,
+  pruneEmptyHierarchy,
   rotatePlatform,
   splitTrackEdgeAtGrid,
   StationTemplateKind,
@@ -1308,7 +1309,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           }
         }
         if (patch.layerLabel !== undefined) p.layerLabel = patch.layerLabel;
-        if (patch.lineNodeId !== undefined) p.lineNodeId = Math.max(0, Math.round(patch.lineNodeId));
+        if (patch.lineNodeId !== undefined) {
+          const oldLineNodeId = p.lineNodeId;
+          const nextLineNodeId = Math.max(0, Math.round(patch.lineNodeId));
+          p.lineNodeId = nextLineNodeId;
+          if (oldLineNodeId !== nextLineNodeId) {
+            pruneEmptyHierarchy(draft, [oldLineNodeId, nextLineNodeId], []);
+          }
+        }
         syncAllPlatformPorts(draft);
       });
     },
@@ -1421,19 +1429,32 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       mutateWithHistory(set, (draft) => {
         const ln = draft.lineNodes[lineNodeId];
         if (!ln) return;
+        const oldStationId = ln.stationId;
         if (patch.lineId !== undefined) ln.lineId = Math.max(0, Math.round(patch.lineId));
         if (patch.stationId !== undefined) ln.stationId = Math.max(0, Math.round(patch.stationId));
+        if (patch.stationId !== undefined && oldStationId !== ln.stationId) {
+          pruneEmptyHierarchy(draft, [lineNodeId], [oldStationId, ln.stationId]);
+        }
         syncAllPlatformPorts(draft);
       });
+      // Clear selection if this LineNode itself got pruned (empty)
+      const sel = get().selection;
+      if (sel?.kind === 'lineNode' && !get().project.lineNodes[sel.id]) {
+        set({ selection: null });
+      }
     },
 
     createLineNodeForPlatform: (platformId, lineId = UNBOUND_ID, stationId = UNBOUND_ID) => {
       mutateWithHistory(set, (draft) => {
         const p = draft.platforms[platformId];
         if (!p) return;
+        const oldLineNodeId = p.lineNodeId;
         const lnId = allocId(draft);
         draft.lineNodes[lnId] = { id: lnId, lineId, stationId };
         p.lineNodeId = lnId;
+        if (oldLineNodeId !== UNBOUND_ID) {
+          pruneEmptyHierarchy(draft, [oldLineNodeId], [stationId]);
+        }
         syncAllPlatformPorts(draft);
       });
     },

@@ -265,12 +265,12 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   cornerRadiusPx: 9,
   stationFontSize: 16,
   platformFontSize: 13,
-  distanceFontSize: 12,
+  distanceFontSize: 24,
 };
 
 export function createEmptyProject(title = '新建地铁配线图'): RailLineProject {
   return {
-    schemaVersion: '1.0.0',
+    schemaVersion: '1.1.0',
     title,
     nextId: 1,
     settings: { ...DEFAULT_SETTINGS },

@@ -169,7 +169,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
   const { gridCellPx, cornerRadiusPx } = project.settings;
   const stationFontSize = project.settings.stationFontSize ?? 16;
-  const distanceFontSize = project.settings.distanceFontSize ?? 12;
+  const distanceFontSize = project.settings.distanceFontSize ?? 24;
   const subNameFontSize = Math.max(9, Math.round(stationFontSize * 0.72 * 10) / 10);
   const noteFontSize = Math.max(10, Math.round(stationFontSize * 0.78 * 10) / 10);
 
@@ -1118,9 +1118,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 const boundLine =
                   ann.lineId !== UNBOUND_ID ? project.lines[ann.lineId] : null;
                 const fill = boundLine ? boundLine.color : ann.color;
-                const fSize =
+                const fSize = Math.max(
+                  6,
                   ann.fontSizeOverride ??
-                  (ann.kind === 'distance' ? distanceFontSize : noteFontSize);
+                    (ann.kind === 'distance' ? distanceFontSize : noteFontSize),
+                );
                 const isSel =
                   (selection?.kind === 'annotation' && selection.id === ann.id) ||
                   (selection?.kind === 'marquee' &&

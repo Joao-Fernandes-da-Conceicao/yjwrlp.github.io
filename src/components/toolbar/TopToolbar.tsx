@@ -120,6 +120,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setAnnotationKindBrush = useEditorStore((s) => s.setAnnotationKindBrush);
   const setAnnotationTextBrush = useEditorStore((s) => s.setAnnotationTextBrush);
   const setAnnotationAngleBrush = useEditorStore((s) => s.setAnnotationAngleBrush);
+  const updateProjectSettings = useEditorStore((s) => s.updateProjectSettings);
   const toggleDistances = useEditorStore((s) => s.toggleDistances);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
@@ -807,6 +808,25 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                   ))}
                 </select>
               </label>
+              {annotationKindBrush === 'distance' && (
+                <label className="flex items-center gap-1 text-slate-600">
+                  <span>全局字号</span>
+                  <input
+                    type="number"
+                    min={6}
+                    max={96}
+                    step={1}
+                    value={project.settings.distanceFontSize ?? 24}
+                    onChange={(e) =>
+                      updateProjectSettings({
+                        distanceFontSize: Number(e.target.value),
+                      })
+                    }
+                    className="w-14 bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-center"
+                  />
+                  <span className="text-slate-400">px</span>
+                </label>
+              )}
               <span className="text-slate-400">
                 点击画布任意整数格点放置，放置后可在右侧面板修改文字与样式
               </span>

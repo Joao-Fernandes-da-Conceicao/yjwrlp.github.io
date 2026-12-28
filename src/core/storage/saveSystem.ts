@@ -8,7 +8,7 @@ import { syncTrackNodeKinds } from '../topology/analysis';
 import { createDemoProject } from '../../presets/demoProject';
 
 export const SAVE_FORMAT_ID = 'YJWRailLinePainter';
-export const CURRENT_SCHEMA_VERSION = '1.0.0';
+export const CURRENT_SCHEMA_VERSION = '1.1.0';
 
 const INDEX_STORAGE_KEY = 'yjw_rlp_workspace_v1';
 const SLOT_KEY_PREFIX = 'yjw_rlp_slot_';
@@ -92,6 +92,15 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
   // Deep clone to avoid mutating caller input
   const cloned = JSON.parse(JSON.stringify(candidate)) as Partial<RailLineProject>;
 
+  const isLegacyV100 = !cloned.schemaVersion || cloned.schemaVersion === '1.0.0';
+  const mergedSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(cloned.settings ?? {}),
+  };
+  if (isLegacyV100 && cloned.settings?.distanceFontSize === 12) {
+    mergedSettings.distanceFontSize = DEFAULT_SETTINGS.distanceFontSize;
+  }
+
   const project: RailLineProject = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     title:
@@ -99,10 +108,7 @@ export function validateAndMigrateProject(raw: unknown): ValidationResult {
         ? cloned.title
         : '未命名配线图',
     nextId: typeof cloned.nextId === 'number' && cloned.nextId >= 1 ? Math.floor(cloned.nextId) : 1,
-    settings: {
-      ...DEFAULT_SETTINGS,
-      ...(cloned.settings ?? {}),
-    },
+    settings: mergedSettings,
     lines: cloned.lines ?? {},
     stations: cloned.stations ?? {},
     lineNodes: cloned.lineNodes ?? {},

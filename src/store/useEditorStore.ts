@@ -981,8 +981,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         }
         if (patch.distanceFontSize !== undefined) {
           draft.settings.distanceFontSize = Math.max(
-            7,
-            Math.min(36, Number(patch.distanceFontSize) || 12),
+            6,
+            Math.min(96, Number(patch.distanceFontSize) || 24),
           );
         }
         syncAllPlatformPorts(draft);
@@ -1054,8 +1054,10 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         if (patch.color !== undefined) ann.color = patch.color;
         if ('fontSizeOverride' in patch) {
           ann.fontSizeOverride =
-            patch.fontSizeOverride && patch.fontSizeOverride >= 6
-              ? Math.round(patch.fontSizeOverride)
+            patch.fontSizeOverride !== undefined &&
+            Number.isFinite(patch.fontSizeOverride) &&
+            patch.fontSizeOverride >= 1
+              ? Math.min(96, Math.round(patch.fontSizeOverride))
               : undefined;
         }
       });

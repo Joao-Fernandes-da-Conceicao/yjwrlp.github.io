@@ -299,10 +299,10 @@ export const RightInspector: React.FC = () => {
                     <span>站距标注字号 (px)</span>
                     <input
                       type="number"
-                      min={7}
-                      max={36}
+                      min={6}
+                      max={96}
                       step={1}
-                      value={project.settings.distanceFontSize ?? 12}
+                      value={project.settings.distanceFontSize ?? 24}
                       onChange={(e) =>
                         updateProjectSettings({
                           distanceFontSize: Number(e.target.value),
@@ -312,7 +312,7 @@ export const RightInspector: React.FC = () => {
                     />
                   </div>
                   <div className="grid grid-cols-4 gap-1">
-                    {[10, 12, 15, 18].map((sz) => (
+                    {[16, 20, 24, 32].map((sz) => (
                       <button
                         key={sz}
                         type="button"
@@ -320,7 +320,7 @@ export const RightInspector: React.FC = () => {
                           updateProjectSettings({ distanceFontSize: sz })
                         }
                         className={`py-1 rounded border cursor-pointer ${
-                          (project.settings.distanceFontSize ?? 12) === sz
+                          (project.settings.distanceFontSize ?? 24) === sz
                             ? 'bg-blue-600 text-white border-blue-600 font-medium'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
@@ -559,8 +559,12 @@ export const RightInspector: React.FC = () => {
                   <input
                     type="number"
                     min={6}
-                    max={48}
-                    placeholder="跟全局"
+                    max={96}
+                    placeholder={`全局 ${
+                      ann.kind === 'distance'
+                        ? (project.settings.distanceFontSize ?? 24)
+                        : Math.max(10, Math.round((project.settings.stationFontSize ?? 16) * 0.78))
+                    }px`}
                     value={ann.fontSizeOverride ?? ''}
                     onChange={(e) =>
                       updateAnnotation(ann.id, {
@@ -573,6 +577,38 @@ export const RightInspector: React.FC = () => {
                     className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded"
                   />
                 </label>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {[
+                  { label: '全局', val: undefined as number | undefined },
+                  { label: '18', val: 18 },
+                  { label: '24', val: 24 },
+                  { label: '30', val: 30 },
+                  { label: '36', val: 36 },
+                ].map((preset) => {
+                  const active =
+                    preset.val === undefined
+                      ? ann.fontSizeOverride === undefined
+                      : ann.fontSizeOverride === preset.val;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        updateAnnotation(ann.id, {
+                          fontSizeOverride: preset.val,
+                        })
+                      }
+                      className={`py-0.5 rounded border text-[11px] cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

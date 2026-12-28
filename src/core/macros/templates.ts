@@ -22,6 +22,7 @@ import {
   GridVec,
   RoutingBias,
   computeOctilinearGridPoints,
+  computeParallelTrackWaypoints,
   getEdgeEffectiveColor,
   getOrientationVectors,
   getPlatformEffectiveCarCount,
@@ -1036,16 +1037,14 @@ export interface ConnectTrackOptions {
 }
 
 /**
- * Connect two integer grid points with an octilinear chain of TrackEdges,
- * landing real integer VirtualNodes at bends (e.g. 45° side-to-island narrowing!).
+ * Connect an ordered sequence of integer grid waypoints with TrackEdges,
+ * landing real integer VirtualNodes at interior vertices.
  */
-export function connectGridPointsOctilinear(
+function connectWaypointChain(
   project: RailLineProject,
-  start: GridVec,
-  end: GridVec,
+  waypoints: GridVec[],
   opts: ConnectTrackOptions = {},
 ): EntityId[] {
-  const waypoints = computeOctilinearGridPoints(start, end, opts.bias ?? 'near_source');
   if (waypoints.length < 2) return [];
 
   const lineId = opts.lineId ?? UNBOUND_ID;
@@ -1094,8 +1093,22 @@ export function connectGridPointsOctilinear(
 }
 
 /**
- * Parallel double-track brush helper: draws two parallel tracks offset by ±1 normal grid
- * around the dragged centerline from start to end.
+ * Connect two integer grid points with an octilinear (45°/135°) or orthogonal (90°)
+ * chain of TrackEdges, landing real integer VirtualNodes at bends.
+ */
+export function connectGridPointsOctilinear(
+  project: RailLineProject,
+  start: GridVec,
+  end: GridVec,
+  opts: ConnectTrackOptions = {},
+): EntityId[] {
+  const waypoints = computeOctilinearGridPoints(start, end, opts.bias ?? 'near_source');
+  return connectWaypointChain(project, waypoints, opts);
+}
+
+/**
+ * Parallel double-track brush helper: draws two concentric parallel tracks (±1 grid)
+ * around the dragged path from start to end, supporting both 45°/135° and 90° corners.
  */
 export function connectDoubleTrackParallel(
   project: RailLineProject,
@@ -1103,26 +1116,16 @@ export function connectDoubleTrackParallel(
   end: GridVec,
   opts: ConnectTrackOptions = {},
 ): EntityId[] {
-  const dx = snapInt(end.x) - snapInt(start.x);
-  const dy = snapInt(end.y) - snapInt(start.y);
-  if (dx === 0 && dy === 0) return [];
-
-  const angle = vectorToOrientation(dx, dy);
-  const { n } = getOrientationVectors(angle);
-
-  const e1 = connectGridPointsOctilinear(
-    project,
-    { x: start.x - n.x, y: start.y - n.y },
-    { x: end.x - n.x, y: end.y - n.y },
-    opts,
+  const chains = computeParallelTrackWaypoints(
+    start,
+    end,
+    opts.bias ?? 'near_source',
   );
-  const e2 = connectGridPointsOctilinear(
-    project,
-    { x: start.x + n.x, y: start.y + n.y },
-    { x: end.x + n.x, y: end.y + n.y },
-    opts,
-  );
-  return [...e1, ...e2];
+  const created: EntityId[] = [];
+  for (const chain of chains) {
+    created.push(...connectWaypointChain(project, chain, opts));
+  }
+  return created;
 }
 
 /**

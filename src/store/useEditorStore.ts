@@ -182,6 +182,7 @@ interface EditorStore {
   setPlaceOrientation: (angle: OrientationDeg) => void;
   setPlaceCreateStation: (v: boolean) => void;
   setTrackDrawMode: (mode: 'single' | 'double') => void;
+  setRoutingBias: (bias: RoutingBias) => void;
   cycleRoutingBias: () => void;
   setTrackStyleBrush: (style: TrackStyle) => void;
   setTrackEdgeKindBrush: (kind: TrackEdgeKind) => void;
@@ -346,18 +347,26 @@ interface EditorStore {
   runAutoBindLines: () => AutoBindReport;
 }
 
-const BIAS_ORDER: RoutingBias[] = [
+const OCTILINEAR_BIAS_ORDER: RoutingBias[] = [
   'near_source',
   'midpoint',
   'near_target',
-  'direct',
+];
+
+const ORTHO_BIAS_ORDER: RoutingBias[] = [
+  'ortho_hv',
+  'ortho_vh',
+  'ortho_z',
 ];
 
 const BIAS_LABELS: Record<RoutingBias, string> = {
-  near_source: '出站弯折 (2节点)',
-  midpoint: '居中弯折 (2节点)',
-  near_target: '进站弯折 (2节点)',
-  throat_source: '出站咽喉 (2节点)',
+  near_source: '45°/135° 出站弯折 (2节点)',
+  midpoint: '45°/135° 居中弯折 (2节点)',
+  near_target: '45°/135° 进站弯折 (2节点)',
+  throat_source: '45°/135° 出站咽喉 (2节点)',
+  ortho_hv: '90° 先横后竖',
+  ortho_vh: '90° 先竖后横',
+  ortho_z: '90° Z形折线 (2节点)',
   direct: '直线',
 };
 
@@ -550,11 +559,34 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     setPlaceOrientation: (placeOrientation) => set({ placeOrientation }),
     setPlaceCreateStation: (placeCreateStation) => set({ placeCreateStation }),
     setTrackDrawMode: (trackDrawMode) => set({ trackDrawMode }),
+    setRoutingBias: (routingBias) =>
+      set({
+        routingBias,
+        toastMessage: `线段路由已切换：${BIAS_LABELS[routingBias]}`,
+      }),
     cycleRoutingBias: () =>
       set((s) => {
-        const idx = BIAS_ORDER.indexOf(s.routingBias);
-        const next = BIAS_ORDER[(idx + 1) % BIAS_ORDER.length];
-        return { routingBias: next, toastMessage: `路由拐向已切换：${BIAS_LABELS[next]}` };
+        if (ORTHO_BIAS_ORDER.includes(s.routingBias)) {
+          const idx = ORTHO_BIAS_ORDER.indexOf(s.routingBias);
+          const next = ORTHO_BIAS_ORDER[(idx + 1) % ORTHO_BIAS_ORDER.length];
+          return {
+            routingBias: next,
+            toastMessage: `90° 拐向已切换：${BIAS_LABELS[next]}`,
+          };
+        }
+        if (OCTILINEAR_BIAS_ORDER.includes(s.routingBias) || s.routingBias === 'throat_source') {
+          const idx = OCTILINEAR_BIAS_ORDER.indexOf(s.routingBias);
+          const next =
+            OCTILINEAR_BIAS_ORDER[(idx + 1) % OCTILINEAR_BIAS_ORDER.length];
+          return {
+            routingBias: next,
+            toastMessage: `45°/135° 拐向已切换：${BIAS_LABELS[next]}`,
+          };
+        }
+        return {
+          routingBias: 'near_source',
+          toastMessage: `线段路由已切换：${BIAS_LABELS.near_source}`,
+        };
       }),
     setTrackStyleBrush: (trackStyleBrush) => set({ trackStyleBrush }),
     setTrackEdgeKindBrush: (trackEdgeKindBrush) => set({ trackEdgeKindBrush }),

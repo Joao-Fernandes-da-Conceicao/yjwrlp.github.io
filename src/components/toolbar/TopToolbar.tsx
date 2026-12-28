@@ -103,6 +103,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const setPlaceOrientation = useEditorStore((s) => s.setPlaceOrientation);
   const setPlaceCreateStation = useEditorStore((s) => s.setPlaceCreateStation);
   const setTrackDrawMode = useEditorStore((s) => s.setTrackDrawMode);
+  const setRoutingBias = useEditorStore((s) => s.setRoutingBias);
   const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
   const setTrackStyleBrush = useEditorStore((s) => s.setTrackStyleBrush);
   const setTrackElevationBrush = useEditorStore((s) => s.setTrackElevationBrush);
@@ -508,22 +509,90 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
                 双线并行画笔 (±1格)
               </button>
               <div className="h-4 w-px bg-slate-300 mx-1" />
-              <button
-                onClick={cycleRoutingBias}
-                className="px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                title="快捷键 R 切换 45° 收窄/弯折位置（均生成 2 个可拖动中间虚拟节点）"
-              >
-                拐向 (R)：
-                <span className="font-semibold text-blue-600">
-                  {routingBias === 'near_source' || routingBias === 'throat_source'
-                    ? '出站弯折 (2节点)'
-                    : routingBias === 'midpoint'
-                      ? '居中弯折 (2节点)'
-                      : routingBias === 'near_target'
-                        ? '进站弯折 (2节点)'
-                        : '直线'}
-                </span>
-              </button>
+              <span className="text-slate-500 font-medium">线段类型：</span>
+              <div className="inline-flex rounded border border-slate-200 overflow-hidden bg-white">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      routingBias !== 'near_source' &&
+                      routingBias !== 'midpoint' &&
+                      routingBias !== 'near_target' &&
+                      routingBias !== 'throat_source'
+                    ) {
+                      setRoutingBias('near_source');
+                    }
+                  }}
+                  className={`px-2 py-1 cursor-pointer transition-colors ${
+                    routingBias === 'near_source' ||
+                    routingBias === 'midpoint' ||
+                    routingBias === 'near_target' ||
+                    routingBias === 'throat_source'
+                      ? 'bg-blue-600 text-white font-medium'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="45°/135° 八向斜角弯折（自动落2个可拖动虚拟节点）"
+                >
+                  45°/135°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      routingBias !== 'ortho_hv' &&
+                      routingBias !== 'ortho_vh' &&
+                      routingBias !== 'ortho_z'
+                    ) {
+                      setRoutingBias('ortho_hv');
+                    }
+                  }}
+                  className={`px-2 py-1 border-l border-slate-200 cursor-pointer transition-colors ${
+                    routingBias === 'ortho_hv' ||
+                    routingBias === 'ortho_vh' ||
+                    routingBias === 'ortho_z'
+                      ? 'bg-blue-600 text-white font-medium'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="90° 正交直角线段（支持先横后竖 / 先竖后横 / Z形折线）"
+                >
+                  90° 直角
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoutingBias('direct')}
+                  className={`px-2 py-1 border-l border-slate-200 cursor-pointer transition-colors ${
+                    routingBias === 'direct'
+                      ? 'bg-blue-600 text-white font-medium'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="起止两点直连，不插入中间弯折节点"
+                >
+                  直线
+                </button>
+              </div>
+              {routingBias !== 'direct' && (
+                <button
+                  type="button"
+                  onClick={cycleRoutingBias}
+                  className="px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="快捷键 R 在当前线段类型内切换拐向（拖拽拉线途中也可按 R 实时翻转）"
+                >
+                  拐向 (R)：
+                  <span className="font-semibold text-blue-600">
+                    {routingBias === 'near_source' || routingBias === 'throat_source'
+                      ? '出站弯折 (2节点)'
+                      : routingBias === 'midpoint'
+                        ? '居中弯折 (2节点)'
+                        : routingBias === 'near_target'
+                          ? '进站弯折 (2节点)'
+                          : routingBias === 'ortho_hv'
+                            ? '先横后竖'
+                            : routingBias === 'ortho_vh'
+                              ? '先竖后横'
+                              : 'Z形折线 (2节点)'}
+                  </span>
+                </button>
+              )}
               <select
                 value={trackStyleBrush}
                 onChange={(e) =>

@@ -6,6 +6,7 @@ import {
 } from '../src/core/schema/types';
 import {
   computeOctilinearGridPoints,
+  computeParallelTrackWaypoints,
   getPlatformAxialSpan,
   syncAllPlatformPorts,
 } from '../src/core/geometry/grid';
@@ -17,6 +18,7 @@ import {
 } from '../src/core/topology/analysis';
 import {
   appendAdjacentPlatform,
+  connectDoubleTrackParallel,
   connectGridPointsOctilinear,
   deleteLineNode,
   deletePlatform,
@@ -574,5 +576,83 @@ describe('Core integer-grid platform & track model', () => {
     expect(sortedStations[1]).toBe('公园前');
     expect(sortedStations[2]).toBe('农讲所');
     expect(sortedStations[sortedStations.length - 1]).toBe('体育西');
+  });
+
+  it('supports 90-degree orthogonal track routing (HV, VH, Z) and concentric double-track corners', () => {
+    // Even when |dx| === |dy| (45° diagonal endpoints), 90° modes must strictly bend at 90°
+    const hvDiag = computeOctilinearGridPoints({ x: 0, y: 0 }, { x: 6, y: 6 }, 'ortho_hv');
+    expect(hvDiag).toEqual([
+      { x: 0, y: 0 },
+      { x: 6, y: 0 },
+      { x: 6, y: 6 },
+    ]);
+
+    const vhDiag = computeOctilinearGridPoints({ x: 0, y: 0 }, { x: 6, y: 6 }, 'ortho_vh');
+    expect(vhDiag).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 6 },
+      { x: 6, y: 6 },
+    ]);
+
+    // Z-shaped 90° orthogonal dogleg lands 2 movable intermediate bend vertices
+    const zHoriz = computeOctilinearGridPoints({ x: 0, y: 0 }, { x: 10, y: 4 }, 'ortho_z');
+    expect(zHoriz).toEqual([
+      { x: 0, y: 0 },
+      { x: 5, y: 0 },
+      { x: 5, y: 4 },
+      { x: 10, y: 4 },
+    ]);
+
+    const zVert = computeOctilinearGridPoints({ x: 0, y: 0 }, { x: 4, y: 10 }, 'ortho_z');
+    expect(zVert).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 5 },
+      { x: 4, y: 5 },
+      { x: 4, y: 10 },
+    ]);
+
+    // Concentric 90° double-track parallel keeps exact 2-grid separation on BOTH legs without crossing
+    const parallelHV = computeParallelTrackWaypoints({ x: 0, y: 0 }, { x: 10, y: 6 }, 'ortho_hv');
+    expect(parallelHV).toEqual([
+      [
+        { x: 0, y: -1 },
+        { x: 11, y: -1 },
+        { x: 11, y: 6 },
+      ],
+      [
+        { x: 0, y: 1 },
+        { x: 9, y: 1 },
+        { x: 9, y: 6 },
+      ],
+    ]);
+
+    const parallelZ = computeParallelTrackWaypoints({ x: 0, y: 0 }, { x: 10, y: 4 }, 'ortho_z');
+    expect(parallelZ).toEqual([
+      [
+        { x: 0, y: -1 },
+        { x: 6, y: -1 },
+        { x: 6, y: 3 },
+        { x: 10, y: 3 },
+      ],
+      [
+        { x: 0, y: 1 },
+        { x: 4, y: 1 },
+        { x: 4, y: 5 },
+        { x: 10, y: 5 },
+      ],
+    ]);
+
+    // Integration: committing a 90° track creates real VirtualNodes and chains cleanly
+    const project = createEmptyProject();
+    const edgeIds = connectDoubleTrackParallel(
+      project,
+      { x: 0, y: 0 },
+      { x: 10, y: 6 },
+      { bias: 'ortho_hv', color: '#2563eb' },
+    );
+    expect(edgeIds).toHaveLength(4); // 2 edges per L-track
+    const chains = extractTrackChains(project);
+    expect(chains).toHaveLength(2);
+    expect(chains.every((c) => c.nodeIds.length === 3)).toBe(true);
   });
 });

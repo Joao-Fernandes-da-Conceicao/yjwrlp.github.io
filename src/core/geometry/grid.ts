@@ -324,12 +324,38 @@ export function syncAllPlatformPorts(project: RailLineProject): void {
   }
 }
 
-export type RoutingBias = 'near_source' | 'midpoint' | 'near_target' | 'throat_source' | 'direct';
+export type RoutingBias =
+  | 'near_source'
+  | 'midpoint'
+  | 'near_target'
+  | 'throat_source'
+  | 'ortho_hv'
+  | 'ortho_vh'
+  | 'ortho_z'
+  | 'direct';
+
+export function isOrthogonalBias(bias: RoutingBias): boolean {
+  return bias === 'ortho_hv' || bias === 'ortho_vh' || bias === 'ortho_z';
+}
+
+function dedupeConsecutiveGridPoints(pts: GridVec[]): GridVec[] {
+  const out: GridVec[] = [];
+  for (const p of pts) {
+    const prev = out[out.length - 1];
+    if (!prev || prev.x !== p.x || prev.y !== p.y) {
+      out.push(p);
+    }
+  }
+  return out;
+}
 
 /**
- * Compute integer octilinear waypoints (including endpoints) between two integer grid points.
- * Whenever straight slack >= 2, always lands TWO intermediate VirtualNodes (start & end of the
- * 45° bend) so users can freely drag either end of a side-to-island narrowing or track turn.
+ * Compute integer waypoints (including endpoints) between two integer grid points.
+ * - 45°/135° octilinear modes (`near_source`, `midpoint`, `near_target`, `throat_source`):
+ *   Whenever straight slack >= 2, lands TWO intermediate VirtualNodes framing the 45° bend.
+ * - 90° orthogonal modes (`ortho_hv`, `ortho_vh`, `ortho_z`):
+ *   Strictly horizontal/vertical segments turning at 90° (even when |dx| === |dy|).
+ * - `direct`: single straight segment between A and B.
  */
 export function computeOctilinearGridPoints(
   a: GridVec,
@@ -348,7 +374,7 @@ export function computeOctilinearGridPoints(
   const adx = Math.abs(dx);
   const ady = Math.abs(dy);
 
-  if (bias === 'direct' || dx === 0 || dy === 0 || adx === ady) {
+  if (bias === 'direct' || dx === 0 || dy === 0) {
     return [
       { x: ax, y: ay },
       { x: bx, y: by },
@@ -357,6 +383,63 @@ export function computeOctilinearGridPoints(
 
   const sx = Math.sign(dx);
   const sy = Math.sign(dy);
+
+  // 90° orthogonal routing modes (must precede the adx === ady diagonal check)
+  if (bias === 'ortho_hv') {
+    return [
+      { x: ax, y: ay },
+      { x: bx, y: ay },
+      { x: bx, y: by },
+    ];
+  }
+  if (bias === 'ortho_vh') {
+    return [
+      { x: ax, y: ay },
+      { x: ax, y: by },
+      { x: bx, y: by },
+    ];
+  }
+  if (bias === 'ortho_z') {
+    if (adx >= ady) {
+      if (adx >= 2) {
+        const midX = ax + sx * Math.floor(adx / 2);
+        return [
+          { x: ax, y: ay },
+          { x: midX, y: ay },
+          { x: midX, y: by },
+          { x: bx, y: by },
+        ];
+      }
+      return [
+        { x: ax, y: ay },
+        { x: bx, y: ay },
+        { x: bx, y: by },
+      ];
+    }
+    if (ady >= 2) {
+      const midY = ay + sy * Math.floor(ady / 2);
+      return [
+        { x: ax, y: ay },
+        { x: ax, y: midY },
+        { x: bx, y: midY },
+        { x: bx, y: by },
+      ];
+    }
+    return [
+      { x: ax, y: ay },
+      { x: ax, y: by },
+      { x: bx, y: by },
+    ];
+  }
+
+  // 45°/135° octilinear routing modes
+  if (adx === ady) {
+    return [
+      { x: ax, y: ay },
+      { x: bx, y: by },
+    ];
+  }
+
   const diag = Math.min(adx, ady);
   const straight = Math.abs(adx - ady);
   const isHorizDominant = adx > ady;
@@ -392,6 +475,109 @@ export function computeOctilinearGridPoints(
 
   const mid: GridVec = { x: ax + sx * diag, y: ay + sy * diag };
   return [{ x: ax, y: ay }, mid, { x: bx, y: by }];
+}
+
+/**
+ * Compute concentric parallel double-track waypoint chains (±1 grid spacing) for both
+ * 45°/135° octilinear tracks and 90° orthogonal corners (keeping exact 2-grid parallel gap
+ * around L-bends and Z-bends without crossing).
+ */
+export function computeParallelTrackWaypoints(
+  start: GridVec,
+  end: GridVec,
+  bias: RoutingBias = 'near_source',
+): GridVec[][] {
+  const ax = snapInt(start.x);
+  const ay = snapInt(start.y);
+  const bx = snapInt(end.x);
+  const by = snapInt(end.y);
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (dx === 0 && dy === 0) return [];
+
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  const sx = Math.sign(dx);
+  const sy = Math.sign(dy);
+
+  if (dx !== 0 && dy !== 0 && bias === 'ortho_hv') {
+    const outer = dedupeConsecutiveGridPoints([
+      { x: ax, y: ay - sy },
+      { x: bx + sx, y: ay - sy },
+      { x: bx + sx, y: by },
+    ]);
+    const inner = dedupeConsecutiveGridPoints([
+      { x: ax, y: ay + sy },
+      { x: bx - sx, y: ay + sy },
+      { x: bx - sx, y: by },
+    ]);
+    return [outer, inner].filter((chain) => chain.length >= 2);
+  }
+
+  if (dx !== 0 && dy !== 0 && bias === 'ortho_vh') {
+    const outer = dedupeConsecutiveGridPoints([
+      { x: ax - sx, y: ay },
+      { x: ax - sx, y: by + sy },
+      { x: bx, y: by + sy },
+    ]);
+    const inner = dedupeConsecutiveGridPoints([
+      { x: ax + sx, y: ay },
+      { x: ax + sx, y: by - sy },
+      { x: bx, y: by - sy },
+    ]);
+    return [outer, inner].filter((chain) => chain.length >= 2);
+  }
+
+  if (dx !== 0 && dy !== 0 && bias === 'ortho_z') {
+    if (adx >= ady && adx >= 2) {
+      const midX = ax + sx * Math.floor(adx / 2);
+      const t1 = dedupeConsecutiveGridPoints([
+        { x: ax, y: ay - sy },
+        { x: midX + sx, y: ay - sy },
+        { x: midX + sx, y: by - sy },
+        { x: bx, y: by - sy },
+      ]);
+      const t2 = dedupeConsecutiveGridPoints([
+        { x: ax, y: ay + sy },
+        { x: midX - sx, y: ay + sy },
+        { x: midX - sx, y: by + sy },
+        { x: bx, y: by + sy },
+      ]);
+      return [t1, t2].filter((chain) => chain.length >= 2);
+    }
+    if (ady > adx && ady >= 2) {
+      const midY = ay + sy * Math.floor(ady / 2);
+      const t1 = dedupeConsecutiveGridPoints([
+        { x: ax - sx, y: ay },
+        { x: ax - sx, y: midY + sy },
+        { x: bx - sx, y: midY + sy },
+        { x: bx - sx, y: by },
+      ]);
+      const t2 = dedupeConsecutiveGridPoints([
+        { x: ax + sx, y: ay },
+        { x: ax + sx, y: midY - sy },
+        { x: bx + sx, y: midY - sy },
+        { x: bx + sx, y: by },
+      ]);
+      return [t1, t2].filter((chain) => chain.length >= 2);
+    }
+    // 1x1 fallback to ortho_hv concentric pair
+    return computeParallelTrackWaypoints(start, end, 'ortho_hv');
+  }
+
+  const angle = vectorToOrientation(dx, dy);
+  const { n } = getOrientationVectors(angle);
+  const t1 = computeOctilinearGridPoints(
+    { x: ax - n.x, y: ay - n.y },
+    { x: bx - n.x, y: by - n.y },
+    bias,
+  );
+  const t2 = computeOctilinearGridPoints(
+    { x: ax + n.x, y: ay + n.y },
+    { x: bx + n.x, y: by + n.y },
+    bias,
+  );
+  return [t1, t2].filter((chain) => chain.length >= 2);
 }
 
 /**

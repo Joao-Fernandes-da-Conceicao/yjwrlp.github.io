@@ -7,11 +7,10 @@ import {
 import {
   buildRoundedPolylinePath,
   computeOctilinearGridPoints,
-  getOrientationVectors,
+  computeParallelTrackWaypoints,
   GridVec,
   pixelToGrid,
   Point2D,
-  vectorToOrientation,
 } from '../../core/geometry/grid';
 import {
   buildUnifiedElevationRenderOrder,
@@ -598,8 +597,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     const { startGrid, currGrid } = drag;
     if (startGrid.x === currGrid.x && startGrid.y === currGrid.y) return [];
 
-    const buildOne = (a: GridVec, b: GridVec) => {
-      const pts = computeOctilinearGridPoints(a, b, routingBias);
+    const toPreview = (pts: GridVec[]) => {
       const pxPts: Point2D[] = pts.map((p) => ({
         x: p.x * gridCellPx,
         y: p.y * gridCellPx,
@@ -611,24 +609,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     };
 
     if (trackDrawMode === 'single') {
-      return [buildOne(startGrid, currGrid)];
+      return [toPreview(computeOctilinearGridPoints(startGrid, currGrid, routingBias))];
     }
 
-    const angle = vectorToOrientation(
-      currGrid.x - startGrid.x,
-      currGrid.y - startGrid.y,
+    return computeParallelTrackWaypoints(startGrid, currGrid, routingBias).map(
+      toPreview,
     );
-    const { n } = getOrientationVectors(angle);
-    return [
-      buildOne(
-        { x: startGrid.x - n.x, y: startGrid.y - n.y },
-        { x: currGrid.x - n.x, y: currGrid.y - n.y },
-      ),
-      buildOne(
-        { x: startGrid.x + n.x, y: startGrid.y + n.y },
-        { x: currGrid.x + n.x, y: currGrid.y + n.y },
-      ),
-    ];
   }, [drag, routingBias, trackDrawMode, gridCellPx, cornerRadiusPx]);
 
   const portalNodes = useMemo(

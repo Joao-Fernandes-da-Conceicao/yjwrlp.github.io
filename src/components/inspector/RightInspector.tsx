@@ -181,6 +181,37 @@ export const RightInspector: React.FC = () => {
                   />
                 </label>
               </div>
+              <div>
+                <div className="flex items-center justify-between text-slate-500 mb-1">
+                  <span>轨道拐角圆角 (px)</span>
+                  <span className="text-slate-700 font-medium">
+                    {project.settings.cornerRadiusPx}px
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { val: 0, label: '0 尖角' },
+                    { val: 6, label: '6' },
+                    { val: 9, label: '9' },
+                    { val: 14, label: '14' },
+                  ].map((item) => (
+                    <button
+                      key={item.val}
+                      type="button"
+                      onClick={() =>
+                        updateProjectSettings({ cornerRadiusPx: item.val })
+                      }
+                      className={`py-1 rounded border cursor-pointer ${
+                        project.settings.cornerRadiusPx === item.val
+                          ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {/* Font Sizes */}
               <div className="pt-2 border-t border-slate-200 space-y-2">

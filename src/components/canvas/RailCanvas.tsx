@@ -652,6 +652,17 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     [project.lines],
   );
 
+  // Screen-space infinite integer grid parameters (always crisp 1px regardless of zoom/pan)
+  const cellScreenPx = gridCellPx * viewport.zoom;
+  const majorScreenPx = cellScreenPx * 5;
+  const superMajorScreenPx = cellScreenPx * 25;
+  const modPos = (v: number, m: number) => (m > 0 ? ((v % m) + m) % m : 0);
+  const showMinorGrid = cellScreenPx >= 4.5;
+  const minorGridOpacity = showMinorGrid
+    ? Math.min(1, Math.max(0.38, (cellScreenPx - 4.5) / 5.5))
+    : 0;
+  const showSuperMajorGrid = cellScreenPx < 7;
+
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-white canvas-grid-cursor">
       <svg
@@ -662,52 +673,84 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
       >
-        <defs>
-          <pattern
-            id="minor-grid"
-            width={gridCellPx}
-            height={gridCellPx}
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d={`M ${gridCellPx} 0 L 0 0 0 ${gridCellPx}`}
-              fill="none"
-              stroke="#eef2f7"
-              strokeWidth={0.8}
-            />
-          </pattern>
-          <pattern
-            id="major-grid"
-            width={gridCellPx * 5}
-            height={gridCellPx * 5}
-            patternUnits="userSpaceOnUse"
-          >
-            <rect width={gridCellPx * 5} height={gridCellPx * 5} fill="url(#minor-grid)" />
-            <path
-              d={`M ${gridCellPx * 5} 0 L 0 0 0 ${gridCellPx * 5}`}
-              fill="none"
-              stroke="#dde4ee"
-              strokeWidth={1}
-            />
-          </pattern>
+        <defs data-editor-only="true">
+          {showGrid && showMinorGrid && (
+            <pattern
+              id="minor-grid"
+              x={modPos(viewport.panX, cellScreenPx)}
+              y={modPos(viewport.panY, cellScreenPx)}
+              width={cellScreenPx}
+              height={cellScreenPx}
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d={`M ${cellScreenPx} 0 L 0 0 0 ${cellScreenPx}`}
+                fill="none"
+                stroke="#e8eef6"
+                strokeOpacity={minorGridOpacity}
+                strokeWidth={1}
+              />
+            </pattern>
+          )}
+          {showGrid && (
+            <pattern
+              id="major-grid"
+              x={modPos(viewport.panX, majorScreenPx)}
+              y={modPos(viewport.panY, majorScreenPx)}
+              width={majorScreenPx}
+              height={majorScreenPx}
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d={`M ${majorScreenPx} 0 L 0 0 0 ${majorScreenPx}`}
+                fill="none"
+                stroke="#d6e0ee"
+                strokeWidth={1}
+              />
+            </pattern>
+          )}
+          {showGrid && showSuperMajorGrid && (
+            <pattern
+              id="super-major-grid"
+              x={modPos(viewport.panX, superMajorScreenPx)}
+              y={modPos(viewport.panY, superMajorScreenPx)}
+              width={superMajorScreenPx}
+              height={superMajorScreenPx}
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d={`M ${superMajorScreenPx} 0 L 0 0 0 ${superMajorScreenPx}`}
+                fill="none"
+                stroke="#c2d0e4"
+                strokeWidth={1}
+              />
+            </pattern>
+          )}
         </defs>
+
+        {/* Layer 0: Infinite Screen-Space Editor Grid (crisp 1px at all zoom levels, stripped on export) */}
+        {showGrid && (
+          <g data-editor-only="true" style={{ pointerEvents: 'none' }}>
+            {showMinorGrid && (
+              <rect x={0} y={0} width="100%" height="100%" fill="url(#minor-grid)" />
+            )}
+            <rect x={0} y={0} width="100%" height="100%" fill="url(#major-grid)" />
+            {showSuperMajorGrid && (
+              <rect
+                x={0}
+                y={0}
+                width="100%"
+                height="100%"
+                fill="url(#super-major-grid)"
+              />
+            )}
+          </g>
+        )}
 
         <g
           data-viewport-transform="true"
           transform={`translate(${viewport.panX}, ${viewport.panY}) scale(${viewport.zoom})`}
         >
-          {/* Layer 0: Editor Grid (stripped on export) */}
-          {showGrid && (
-            <rect
-              data-editor-only="true"
-              x={-10000}
-              y={-10000}
-              width={20000}
-              height={20000}
-              fill="url(#major-grid)"
-              style={{ pointerEvents: 'none' }}
-            />
-          )}
 
           {/* Exportable Content Root */}
           <g data-export-content="true">

@@ -13,6 +13,7 @@ import {
   getPlatformEffectiveThickness,
   ORIENTATIONS,
   syncAllPlatformPorts,
+  trimPolylineEnds,
 } from '../src/core/geometry/grid';
 import {
   autoBindLinesByColorAndConnectivity,
@@ -757,5 +758,59 @@ describe('Core integer-grid platform & track model', () => {
       expect(portDistGrids).toBeGreaterThanOrEqual(span.gridLength - 1e-6);
       expect(portDistGrids).toBeLessThan(span.gridLength + 2 * stepScale + 1e-6);
     }
+  });
+
+  it('renders all same-level track halos before all same-level track strokes and trims connected halo endpoints', () => {
+    const project = createEmptyProject();
+    // Two end-to-end connected tracks at the same elevation (-2) with different styles/colors
+    const e1 = connectGridPointsOctilinear(
+      project,
+      { x: 0, y: 10 },
+      { x: 10, y: 10 },
+      { elevation: -2, style: 'solid', color: '#2563eb' },
+    );
+    const e2 = connectGridPointsOctilinear(
+      project,
+      { x: 10, y: 10 },
+      { x: 20, y: 10 },
+      { elevation: -2, style: 'dashed', color: '#2563eb' },
+    );
+    // An upper-level crossing track at elevation -1
+    const eUpper = connectGridPointsOctilinear(
+      project,
+      { x: 5, y: 0 },
+      { x: 5, y: 20 },
+      { elevation: -1, style: 'solid', color: '#dc2626' },
+    );
+
+    const order = buildUnifiedElevationRenderOrder(project);
+    const h1 = order.findIndex((i) => i.kind === 'track_halo' && i.chain.edgeIds.includes(e1[0]));
+    const h2 = order.findIndex((i) => i.kind === 'track_halo' && i.chain.edgeIds.includes(e2[0]));
+    const s1 = order.findIndex((i) => i.kind === 'track_chain' && i.chain.edgeIds.includes(e1[0]));
+    const s2 = order.findIndex((i) => i.kind === 'track_chain' && i.chain.edgeIds.includes(e2[0]));
+    const hUpper = order.findIndex((i) => i.kind === 'track_halo' && i.chain.edgeIds.includes(eUpper[0]));
+    const sUpper = order.findIndex((i) => i.kind === 'track_chain' && i.chain.edgeIds.includes(eUpper[0]));
+
+    // Both same-level halos render BEFORE both same-level strokes -> zero white gap at joint!
+    expect(Math.max(h1, h2)).toBeLessThan(Math.min(s1, s2));
+    // Upper-level halo still renders ABOVE lower-level strokes for crisp grade separation!
+    expect(hUpper).toBeGreaterThan(Math.max(s1, s2));
+    expect(sUpper).toBeGreaterThan(hUpper);
+
+    // Endpoint trimming pulls connected halo ends inward while preserving interior bend vertices
+    const trimmed = trimPolylineEnds(
+      [
+        { x: 0, y: 0 },
+        { x: 50, y: 0 },
+        { x: 50, y: 50 },
+      ],
+      5,
+      5,
+    );
+    expect(trimmed).toEqual([
+      { x: 5, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 45 },
+    ]);
   });
 });

@@ -706,6 +706,70 @@ export function buildRoundedPolylinePath(
   return parts.join(' ');
 }
 
+/**
+ * Trim a polyline inward from its start and/or end by the given pixel distances.
+ * Used for grade-separation white Halos at connected endpoints so an upper-level track's
+ * white Halo never clips an adjacent track that meets it end-to-end at a shared node.
+ */
+export function trimPolylineEnds(
+  points: Point2D[],
+  trimStartPx: number,
+  trimEndPx: number,
+): Point2D[] {
+  if (points.length < 2) return [];
+  let pts: Point2D[] = points.map((p) => ({ x: p.x, y: p.y }));
+
+  if (trimStartPx > 0) {
+    let rem = trimStartPx;
+    while (pts.length >= 2 && rem > 1e-6) {
+      const a = pts[0];
+      const b = pts[1];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen <= rem + 1e-6) {
+        rem -= segLen;
+        pts.shift();
+      } else {
+        const t = rem / segLen;
+        pts[0] = {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+        };
+        rem = 0;
+      }
+    }
+  }
+
+  if (pts.length < 2) return [];
+
+  if (trimEndPx > 0) {
+    let rem = trimEndPx;
+    while (pts.length >= 2 && rem > 1e-6) {
+      const a = pts[pts.length - 1];
+      const b = pts[pts.length - 2];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen <= rem + 1e-6) {
+        rem -= segLen;
+        pts.pop();
+      } else {
+        const t = rem / segLen;
+        pts[pts.length - 1] = {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+        };
+        rem = 0;
+      }
+    }
+  }
+
+  if (pts.length < 2) return [];
+  // Ensure remaining length is non-degenerate
+  let totalLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return totalLen > 0.5 ? pts : [];
+}
+
 /** Check if an integer grid point P lies strictly between integer endpoints A and B on an octilinear segment */
 export function isPointStrictlyOnSegment(
   p: GridVec,

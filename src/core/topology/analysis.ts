@@ -263,18 +263,22 @@ export function findChainContainingEdge(
 }
 
 export type UnifiedRenderItem =
-  | { kind: 'track_chain'; level: number; subOrder: 0; chain: TrackChain }
-  | { kind: 'platform'; level: number; subOrder: 1; id: EntityId }
-  | { kind: 'pair'; level: number; subOrder: 1; id: EntityId };
+  | { kind: 'track_halo'; level: number; subOrder: 0; chain: TrackChain }
+  | { kind: 'track_chain'; level: number; subOrder: 1; chain: TrackChain }
+  | { kind: 'platform'; level: number; subOrder: 2; id: EntityId }
+  | { kind: 'pair'; level: number; subOrder: 2; id: EntityId };
 
 /**
  * Unify TrackChains (elevation) and Platforms / CrossPlatformPairs (zLayer)
- * onto one shared vertical depth order:
+ * onto one shared vertical depth order using a 3-pass-per-level pipeline:
  * - Lower physical level always renders before higher physical level (Track vs Track,
  *   Platform vs Platform, Track vs Platform, and Platform vs Track all obey the same rule!).
- * - On the SAME physical level (elevation === zLayer), tracks render first (subOrder 0)
- *   and platforms render right above them (subOrder 1) so a track's white grade-separation
- *   Halo never clips its own same-floor platform border.
+ * - On the SAME physical level:
+ *   - subOrder 0 (`track_halo`): ALL white grade-separation Halos on this level render first
+ *     (masking ONLY lower levels, NEVER cutting a white gap into same-level connected rails!).
+ *   - subOrder 1 (`track_chain`): ALL colored rail strokes render above all same-level halos,
+ *     guaranteeing seamless visual continuity at every turnout, crossover, color/style/lineId junction.
+ *   - subOrder 2 (`platform` / `pair`): Platforms render right above same-floor tracks.
  */
 export function buildUnifiedElevationRenderOrder(
   project: RailLineProject,
@@ -289,10 +293,18 @@ export function buildUnifiedElevationRenderOrder(
   const items: UnifiedRenderItem[] = [];
 
   for (const chain of chains) {
+    if (chain.crossingMode !== 'at_grade') {
+      items.push({
+        kind: 'track_halo',
+        level: chain.elevation,
+        subOrder: 0,
+        chain,
+      });
+    }
     items.push({
       kind: 'track_chain',
       level: chain.elevation,
-      subOrder: 0,
+      subOrder: 1,
       chain,
     });
   }
@@ -302,7 +314,7 @@ export function buildUnifiedElevationRenderOrder(
     items.push({
       kind: 'platform',
       level: p.zLayer,
-      subOrder: 1,
+      subOrder: 2,
       id: p.id,
     });
   }
@@ -314,7 +326,7 @@ export function buildUnifiedElevationRenderOrder(
     items.push({
       kind: 'pair',
       level,
-      subOrder: 1,
+      subOrder: 2,
       id: pair.id,
     });
   }
@@ -322,8 +334,14 @@ export function buildUnifiedElevationRenderOrder(
   items.sort((a, b) => {
     if (a.level !== b.level) return a.level - b.level;
     if (a.subOrder !== b.subOrder) return a.subOrder - b.subOrder;
-    const keyA = a.kind === 'track_chain' ? a.chain.edgeIds[0] ?? 0 : a.id;
-    const keyB = b.kind === 'track_chain' ? b.chain.edgeIds[0] ?? 0 : b.id;
+    const keyA =
+      a.kind === 'track_halo' || a.kind === 'track_chain'
+        ? a.chain.edgeIds[0] ?? 0
+        : a.id;
+    const keyB =
+      b.kind === 'track_halo' || b.kind === 'track_chain'
+        ? b.chain.edgeIds[0] ?? 0
+        : b.id;
     return keyA - keyB;
   });
 

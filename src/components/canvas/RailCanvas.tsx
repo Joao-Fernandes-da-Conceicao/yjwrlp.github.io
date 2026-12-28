@@ -11,6 +11,7 @@ import {
   GridVec,
   pixelToGrid,
   Point2D,
+  trimPolylineEnds,
 } from '../../core/geometry/grid';
 import {
   buildUnifiedElevationRenderOrder,
@@ -178,6 +179,16 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     () => buildUnifiedElevationRenderOrder(project),
     [project],
   );
+
+  // TrackNode incident edge count so white Halos trim cleanly back from shared/connected endpoints
+  const trackNodeDegree = useMemo(() => {
+    const deg = new Map<EntityId, number>();
+    for (const edge of Object.values(project.trackEdges)) {
+      deg.set(edge.sourceNodeId, (deg.get(edge.sourceNodeId) ?? 0) + 1);
+      deg.set(edge.targetNodeId, (deg.get(edge.targetNodeId) ?? 0) + 1);
+    }
+    return deg;
+  }, [project.trackEdges]);
 
   const selectedEdgeIdSet = useMemo(() => {
     const s = new Set<EntityId>();
@@ -780,6 +791,49 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
             {/* Layer 2 & 3 Unified: Tracks (elevation) and Platforms (zLayer) depth-sorted together */}
             <g data-layer="elevation-stack">
               {unifiedRenderItems.map((item) => {
+                if (item.kind === 'track_halo') {
+                  const chain = item.chain;
+                  const pts: Point2D[] = [];
+                  for (const nid of chain.nodeIds) {
+                    const n = project.trackNodes[nid];
+                    if (n) pts.push({ x: n.x * gridCellPx, y: n.y * gridCellPx });
+                  }
+                  if (pts.length < 2) return null;
+
+                  // Trim halo back slightly at connected endpoints (degree >= 2) so even across
+                  // different elevations, a white Halo never cuts a gap into an end-to-end connected rail
+                  const startId = chain.nodeIds[0];
+                  const endId = chain.nodeIds[chain.nodeIds.length - 1];
+                  const isClosedLoop = startId === endId;
+                  const trimStart =
+                    !isClosedLoop && (trackNodeDegree.get(startId) ?? 0) >= 2
+                      ? 4.8
+                      : 0;
+                  const trimEnd =
+                    !isClosedLoop && (trackNodeDegree.get(endId) ?? 0) >= 2
+                      ? 4.8
+                      : 0;
+                  const haloPts =
+                    trimStart > 0 || trimEnd > 0
+                      ? trimPolylineEnds(pts, trimStart, trimEnd)
+                      : pts;
+                  if (haloPts.length < 2) return null;
+
+                  const dHalo = buildRoundedPolylinePath(haloPts, cornerRadiusPx);
+                  return (
+                    <path
+                      key={`halo-${chain.id}`}
+                      d={dHalo}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth={8.5}
+                      strokeLinecap={trimStart > 0 || trimEnd > 0 ? 'butt' : 'round'}
+                      strokeLinejoin="round"
+                      style={{ pointerEvents: 'none' }}
+                    />
+                  );
+                }
+
                 if (item.kind === 'track_chain') {
                   const chain = item.chain;
                   const pts: Point2D[] = [];
@@ -796,18 +850,6 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
                   return (
                     <g key={chain.id}>
-                      {/* Grade-separation white Halo masking lower-elevation tracks & lower platforms cleanly */}
-                      {chain.crossingMode !== 'at_grade' && (
-                        <path
-                          d={d}
-                          fill="none"
-                          stroke="#ffffff"
-                          strokeWidth={8.5}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          style={{ pointerEvents: 'none' }}
-                        />
-                      )}
                       {/* Selection glow */}
                       {isChainSelected && (
                         <path

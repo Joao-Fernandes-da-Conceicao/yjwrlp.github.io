@@ -393,88 +393,111 @@ export const LeftSidebar: React.FC = () => {
                           : 'border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                          <input
-                            type="color"
-                            value={ln.color}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) =>
-                              updateLine(ln.id, { color: e.target.value })
-                            }
-                            className="w-5 h-5 mt-0.5 rounded border border-slate-200 cursor-pointer shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={ln.name}
-                                onClick={(e) => e.stopPropagation()}
-                                onChange={(e) =>
-                                  updateLine(ln.id, { name: e.target.value })
-                                }
-                                className="font-semibold text-slate-800 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-full truncate"
-                              />
-                              <span className="text-[10px] text-slate-400 shrink-0">
-                                #{ln.id}
-                              </span>
-                            </div>
+                      <div className="space-y-1.5">
+                        {/* Row 1: Color, Name, ID, TextColor, Delete */}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <input
-                              type="text"
-                              placeholder="英文名 / 副标题 (如 Line 1)"
-                              value={ln.subName ?? ''}
+                              type="color"
+                              value={ln.color}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) =>
+                                updateLine(ln.id, { color: e.target.value })
+                              }
+                              className="w-5 h-5 rounded border border-slate-200 cursor-pointer shrink-0"
+                            />
+                            <input
+                              type="text"
+                              value={ln.name}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                updateLine(ln.id, { name: e.target.value })
+                              }
+                              className="font-semibold text-slate-800 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-full truncate"
+                            />
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              #{ln.id}
+                            </span>
+                          </div>
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
                                 updateLine(ln.id, {
-                                  subName: e.target.value || undefined,
+                                  textColor:
+                                    ln.textColor === 'black' ? 'white' : 'black',
                                 })
                               }
-                              className="text-[10px] text-slate-500 placeholder:text-slate-300 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none w-full truncate"
-                            />
+                              className="px-1.5 py-0.5 rounded border border-slate-300/80 text-[10px] font-bold cursor-pointer"
+                              style={{
+                                backgroundColor: ln.color,
+                                color: ln.textColor === 'black' ? '#000000' : '#ffffff',
+                              }}
+                              title="点击切换线路接口字体颜色（白字 / 黑字，适配浅色线路）"
+                            >
+                              {ln.textColor === 'black' ? '黑' : '白'}
+                            </button>
+                            <button
+                              onClick={() => removeLine(ln.id)}
+                              className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              title="删除线路（已绑定图元软解绑回 0）"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
+
+                        {/* Row 2: English subName + CarCount + TrainType */}
                         <div
-                          className="flex items-center gap-1 shrink-0"
+                          className="flex items-center justify-between gap-1.5 pl-6"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateLine(ln.id, {
-                                textColor:
-                                  ln.textColor === 'black' ? 'white' : 'black',
-                              })
-                            }
-                            className="px-1.5 py-0.5 rounded border border-slate-300/80 text-[10px] font-bold cursor-pointer"
-                            style={{
-                              backgroundColor: ln.color,
-                              color: ln.textColor === 'black' ? '#000000' : '#ffffff',
-                            }}
-                            title="点击切换线路接口字体颜色（白字 / 黑字，适配浅色线路）"
-                          >
-                            {ln.textColor === 'black' ? '黑' : '白'}
-                          </button>
                           <input
-                            type="number"
-                            min={1}
-                            max={20}
-                            value={ln.carCount}
+                            type="text"
+                            placeholder="英文名 (如 Line 1)"
+                            value={ln.subName ?? ''}
                             onChange={(e) =>
                               updateLine(ln.id, {
-                                carCount: Number(e.target.value),
+                                subName: e.target.value || undefined,
                               })
                             }
-                            className="w-11 px-1 py-0.5 border border-slate-200 rounded bg-white text-center font-medium"
-                            title="修改节数实时联动该线路所有站台长度"
+                            className="text-[10px] text-slate-500 placeholder:text-slate-300 bg-transparent border-b border-transparent focus:border-blue-400 focus:outline-none min-w-0 flex-1 truncate"
                           />
-                          <span className="text-slate-500">节</span>
-                          <button
-                            onClick={() => removeLine(ln.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                            title="删除线路（已绑定图元软解绑回 0）"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={ln.carCount}
+                              onChange={(e) =>
+                                updateLine(ln.id, {
+                                  carCount: Number(e.target.value),
+                                })
+                              }
+                              className="w-10 px-1 py-0.5 border border-slate-200 rounded bg-white text-center text-[11px] font-medium"
+                              title="修改节数实时联动该线路所有站台长度"
+                            />
+                            <span className="text-[10px] text-slate-500">节</span>
+                            <input
+                              type="text"
+                              list="train-type-presets"
+                              placeholder="车型"
+                              value={ln.meta?.trainTypeLabel ?? ''}
+                              onChange={(e) =>
+                                updateLine(ln.id, {
+                                  meta: {
+                                    ...ln.meta,
+                                    trainTypeLabel: e.target.value || undefined,
+                                  },
+                                })
+                              }
+                              className="w-12 px-1 py-0.5 border border-slate-200 rounded bg-white text-center text-[11px] text-slate-700 placeholder:text-slate-300"
+                              title="车型标签（如 6A / 6B / 4L / 7As / 8D，仅用于图例与检索，不影响站台长度）"
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -576,11 +599,28 @@ export const LeftSidebar: React.FC = () => {
                 </div>
                 <input
                   type="text"
+                  list="train-type-presets"
                   placeholder="车型(如7As)"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
                   className="flex-1 px-1.5 py-1 border border-slate-200 rounded bg-white min-w-0"
                 />
+                <datalist id="train-type-presets">
+                  <option value="2节" />
+                  <option value="3A" />
+                  <option value="4A" />
+                  <option value="4B" />
+                  <option value="4L" />
+                  <option value="6A" />
+                  <option value="6B" />
+                  <option value="6L" />
+                  <option value="7As" />
+                  <option value="7C" />
+                  <option value="8A" />
+                  <option value="8C" />
+                  <option value="8D" />
+                  <option value="9卡" />
+                </datalist>
               </div>
               <div className="flex flex-wrap gap-1">
                 {METRO_COLOR_PRESETS.map((preset) => (

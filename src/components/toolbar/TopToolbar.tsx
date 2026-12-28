@@ -15,7 +15,9 @@ import {
   Loader2,
   MousePointer2,
   PanelLeft,
+  PanelLeftDashed,
   PanelRight,
+  PanelRightDashed,
   PlusSquare,
   Redo2,
   RotateCcw,
@@ -326,17 +328,27 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
           </button>
           <button
             onClick={toggleLeftSidebarPinned}
-            className={`p-1.5 rounded cursor-pointer ${leftSidebarPinned ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            aria-pressed={leftSidebarPinned}
+            className={`p-1.5 rounded cursor-pointer transition-colors ${leftSidebarPinned ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-200' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
             title={leftSidebarPinned ? '左栏已固定常显（点击切为自动隐藏）' : '左栏当前自动隐藏（点击固定常显）'}
           >
-            <PanelLeft className="w-4 h-4" />
+            {leftSidebarPinned ? (
+              <PanelLeft className="w-4 h-4" />
+            ) : (
+              <PanelLeftDashed className="w-4 h-4" />
+            )}
           </button>
           <button
             onClick={toggleRightSidebarPinned}
-            className={`p-1.5 rounded cursor-pointer ${rightSidebarPinned ? 'bg-slate-100 text-blue-600' : 'text-slate-500 hover:bg-slate-100'}`}
+            aria-pressed={rightSidebarPinned}
+            className={`p-1.5 rounded cursor-pointer transition-colors ${rightSidebarPinned ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-200' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
             title={rightSidebarPinned ? '右栏属性已固定常显（点击切为自动隐藏）' : '右栏属性当前自动隐藏（点击固定常显）'}
           >
-            <PanelRight className="w-4 h-4" />
+            {rightSidebarPinned ? (
+              <PanelRight className="w-4 h-4" />
+            ) : (
+              <PanelRightDashed className="w-4 h-4" />
+            )}
           </button>
 
           <div className="h-5 w-px bg-slate-200 mx-0.5" />

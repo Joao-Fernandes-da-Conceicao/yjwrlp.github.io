@@ -89,6 +89,7 @@ export const RightInspector: React.FC = () => {
           <button
             type="button"
             onClick={toggleRightSidebarPinned}
+            aria-pressed={rightSidebarPinned}
             className={`p-1 rounded cursor-pointer transition-colors ${
               rightSidebarPinned
                 ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
@@ -96,8 +97,8 @@ export const RightInspector: React.FC = () => {
             }`}
             title={
               rightSidebarPinned
-                ? '取消固定右栏（切换为自动隐藏）'
-                : '固定常显右栏'
+                ? '右栏已固定（点击切换为自动隐藏）'
+                : '右栏未固定/自动隐藏（点击固定常显）'
             }
           >
             {rightSidebarPinned ? (

@@ -214,12 +214,13 @@ export const LeftSidebar: React.FC = () => {
         <button
           type="button"
           onClick={toggleLeftSidebarPinned}
+          aria-pressed={leftSidebarPinned}
           className={`px-2 flex items-center justify-center border-l border-slate-200 cursor-pointer transition-colors ${
             leftSidebarPinned
-              ? 'text-blue-600 bg-blue-50/50 hover:bg-blue-100/70'
-              : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+              ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+              : 'text-slate-400 bg-slate-50 hover:text-slate-700 hover:bg-slate-200/70'
           }`}
-          title={leftSidebarPinned ? '取消固定左栏（切换为自动隐藏）' : '固定常显左栏'}
+          title={leftSidebarPinned ? '左栏已固定（点击切换为自动隐藏）' : '左栏未固定/自动隐藏（点击固定常显）'}
         >
           {leftSidebarPinned ? (
             <Pin className="w-3.5 h-3.5" />

@@ -9,10 +9,12 @@ import {
   UNBOUND_ID,
 } from '../../core/schema/types';
 import {
+  getCrossPlatformPairEffectiveThickness,
   getOrientationVectors,
   getPlatformAxialSpan,
   getPlatformEffectiveColor,
   getPlatformEffectiveTextColor,
+  getPlatformEffectiveThickness,
 } from '../../core/geometry/grid';
 import { derivePlatformTopology } from '../../core/topology/analysis';
 
@@ -125,12 +127,7 @@ interface StandalonePlatformProps {
 
 export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.memo(
   ({ project, platform, isSelected, onPointerDown }) => {
-    const {
-      gridCellPx,
-      islandRenderThickness,
-      sideRenderThickness,
-      platformFontSize,
-    } = project.settings;
+    const { gridCellPx, platformFontSize } = project.settings;
     const { stepScale } = getOrientationVectors(platform.angle);
     const topo = derivePlatformTopology(project, platform);
     const span = getPlatformAxialSpan(project, platform);
@@ -148,15 +145,18 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
     const lenPx = Math.max(12, endPx - startPx);
 
     const isIsland = topo.derivedType === 'island';
-    const thickPx =
-      (isIsland ? islandRenderThickness : sideRenderThickness) * gridCellPx;
+    const thickPx = getPlatformEffectiveThickness(project, platform) * gridCellPx;
     const halfH = thickPx / 2;
     const rx = Math.min(4.5, halfH * 0.45);
     const fontSize = platformFontSize ?? 13;
     const badgeFontSize = Math.max(9, Math.round(fontSize * 0.78));
 
     const showSeparated = isIsland && Boolean(platform.isSeparated);
-    const stripH = thickPx * 0.34;
+    const stripH = Math.min(
+      thickPx * 0.34,
+      Math.max(gridCellPx * 0.85, fontSize * 1.45),
+    );
+    const islandEdgeInset = Math.min(halfH * 0.52, Math.max(fontSize * 0.85, 11));
     const passageCount = Math.max(2, Math.min(6, Math.round(span.gridLength / 2)));
 
     return (
@@ -282,7 +282,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               'top',
               startPx,
               endPx,
-              showSeparated ? -halfH + stripH / 2 : -halfH * 0.48,
+              showSeparated ? -halfH + stripH / 2 : -halfH + islandEdgeInset,
               textFill,
               fontSize,
               platform.angle,
@@ -292,7 +292,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
               'bottom',
               startPx,
               endPx,
-              showSeparated ? halfH - stripH / 2 : halfH * 0.48,
+              showSeparated ? halfH - stripH / 2 : halfH - islandEdgeInset,
               textFill,
               fontSize,
               platform.angle,
@@ -399,8 +399,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
     const pB = project.platforms[pair.platformBId];
     if (!pA || !pB) return null;
 
-    const { gridCellPx, islandRenderThickness, platformFontSize } =
-      project.settings;
+    const { gridCellPx, platformFontSize } = project.settings;
     const slotFontSize = Math.max(8, (platformFontSize ?? 13) * 0.92);
     const badgeFontSize = Math.max(9, Math.round((platformFontSize ?? 13) * 0.78));
     const { stepScale } = getOrientationVectors(pA.angle);
@@ -429,11 +428,15 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
     const startBPx = spanB.startAxial * gridCellPx * stepScale;
     const endBPx = spanB.endAxial * gridCellPx * stepScale;
 
-    const totalH = islandRenderThickness * gridCellPx;
+    const totalH =
+      getCrossPlatformPairEffectiveThickness(project, pair) * gridCellPx;
     const halfH = totalH / 2;
     const isSep = Boolean(pair.isSeparated);
-    const gapPx = isSep ? totalH * 0.24 : 0;
-    const stripH = (totalH - gapPx) / 2;
+    const stripH = isSep
+      ? Math.min(totalH * 0.38, Math.max(gridCellPx * 0.85, slotFontSize * 1.5))
+      : totalH / 2;
+    const gapPx = isSep ? Math.max(2, totalH - stripH * 2) : 0;
+    const crossEdgeInset = Math.min(stripH / 2, Math.max(slotFontSize * 0.9, 11));
 
     const overlapStart = Math.max(startAPx, startBPx);
     const overlapEnd = Math.min(endAPx, endBPx);
@@ -516,7 +519,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             'top',
             startAPx,
             endAPx,
-            -halfH + stripH / 2,
+            -halfH + crossEdgeInset,
             textFillA,
             slotFontSize,
             pA.angle,
@@ -553,7 +556,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
             'bottom',
             startBPx,
             endBPx,
-            halfH - stripH / 2,
+            halfH - crossEdgeInset,
             textFillB,
             slotFontSize,
             pB.angle,

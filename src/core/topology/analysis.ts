@@ -10,10 +10,12 @@ import {
 } from '../schema/types';
 import {
   findCrossPlatformPairForPlatform,
+  getCrossPlatformPairEffectiveThickness,
   getEdgeEffectiveColor,
   getPlatformEffectiveCarCount,
   getPlatformEffectiveColor,
   getPlatformLine,
+  getSlotTrackNormalOffset,
   syncAllPlatformPorts,
 } from '../geometry/grid';
 
@@ -618,8 +620,19 @@ export function getStationGridBounds(
       (getPlatformEffectiveCarCount(project, p) * project.settings.gridsPerCar) / 2,
     );
     const isVert = p.angle === 90 || p.angle === 270;
-    const rx = isVert ? 2 : halfL;
-    const ry = isVert ? halfL : 2;
+    const pair = findCrossPlatformPairForPlatform(project, p.id);
+    const halfW = pair
+      ? Math.max(
+          2,
+          Math.ceil(getCrossPlatformPairEffectiveThickness(project, pair) / 2 + 0.35),
+        )
+      : Math.max(
+          2,
+          Math.abs(getSlotTrackNormalOffset(project, p, 'slotA')),
+          Math.abs(getSlotTrackNormalOffset(project, p, 'slotB')),
+        );
+    const rx = isVert ? halfW : halfL;
+    const ry = isVert ? halfL : halfW;
     minX = Math.min(minX, p.x - rx);
     maxX = Math.max(maxX, p.x + rx);
     minY = Math.min(minY, p.y - ry);

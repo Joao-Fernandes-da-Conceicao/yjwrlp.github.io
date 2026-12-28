@@ -275,6 +275,7 @@ interface EditorStore {
         | 'textColor'
         | 'carCount'
         | 'overrideCarCount'
+        | 'overrideThickness'
         | 'isSeparated'
         | 'opacityMode'
         | 'customOpacity'
@@ -306,6 +307,7 @@ interface EditorStore {
     patch: {
       alignment?: CrossPlatformAlignment;
       isSeparated?: boolean;
+      overrideThickness?: number;
       seamStyle?: 'line' | 'none' | 'dashed';
     },
   ) => void;
@@ -913,6 +915,18 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             Math.min(4, Number(patch.gridsPerCar) || 1.5),
           );
         }
+        if (patch.islandRenderThickness !== undefined) {
+          draft.settings.islandRenderThickness = Math.max(
+            0.5,
+            Math.min(12, Number(patch.islandRenderThickness) || 1.85),
+          );
+        }
+        if (patch.sideRenderThickness !== undefined) {
+          draft.settings.sideRenderThickness = Math.max(
+            0.3,
+            Math.min(12, Number(patch.sideRenderThickness) || 0.95),
+          );
+        }
         if (patch.stationFontSize !== undefined) {
           draft.settings.stationFontSize = Math.max(
             8,
@@ -1386,6 +1400,13 @@ export const useEditorStore = create<EditorStore>((set, get) => {
               ? Math.round(patch.overrideCarCount)
               : undefined;
         }
+        if ('overrideThickness' in patch) {
+          const v = patch.overrideThickness;
+          p.overrideThickness =
+            v !== undefined && Number.isFinite(v) && v > 0
+              ? Math.round(Math.max(0.3, Math.min(12, v)) * 100) / 100
+              : undefined;
+        }
         if (patch.isSeparated !== undefined) p.isSeparated = patch.isSeparated;
         if (patch.opacityMode !== undefined) p.opacityMode = patch.opacityMode;
         if (patch.customOpacity !== undefined) p.customOpacity = patch.customOpacity;
@@ -1479,7 +1500,16 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       mutateWithHistory(set, (draft) => {
         const pair = draft.crossPlatformPairs[pairId];
         if (!pair) return;
-        Object.assign(pair, patch);
+        if (patch.alignment !== undefined) pair.alignment = patch.alignment;
+        if (patch.isSeparated !== undefined) pair.isSeparated = patch.isSeparated;
+        if (patch.seamStyle !== undefined) pair.seamStyle = patch.seamStyle;
+        if ('overrideThickness' in patch) {
+          const v = patch.overrideThickness;
+          pair.overrideThickness =
+            v !== undefined && Number.isFinite(v) && v > 0
+              ? Math.round(Math.max(0.5, Math.min(12, v)) * 100) / 100
+              : undefined;
+        }
         syncAllPlatformPorts(draft);
       });
     },

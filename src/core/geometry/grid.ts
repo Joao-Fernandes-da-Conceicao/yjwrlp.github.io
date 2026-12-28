@@ -235,11 +235,50 @@ export function getPlatformAxialSpan(
 }
 
 /**
- * Normal offset in integer grid steps from platform center to its slotA (-1 or -2) / slotB (+1 or +2) track.
- * - Island platform (both slots bound): tracks sit at ±2 grids (gap = 4 grids).
- * - CrossPlatformPair half (one slot bonded, other slot bound): outer track sits at ±1 grid from half center
- *   (because half centers are at ±1 around seam y=0, outer tracks sit at ±2 — identical width to standard island!).
- * - Standard Side platform (one slot bound): track sits at ±1 grid from platform center.
+ * Resolve effective visual thickness (width perpendicular to track, in grid cells) for a standalone platform.
+ * Falls back to global `islandRenderThickness` (2 bound slots) or `sideRenderThickness` (0/1 bound slots)
+ * unless overridden per platform via `platform.overrideThickness`.
+ */
+export function getPlatformEffectiveThickness(
+  project: RailLineProject,
+  platform: PlatformEntity,
+): number {
+  if (
+    platform.overrideThickness !== undefined &&
+    Number.isFinite(platform.overrideThickness) &&
+    platform.overrideThickness > 0
+  ) {
+    return platform.overrideThickness;
+  }
+  const hasA = platform.slotA.trackEdgeId !== UNBOUND_ID;
+  const hasB = platform.slotB.trackEdgeId !== UNBOUND_ID;
+  return hasA && hasB
+    ? project.settings.islandRenderThickness
+    : project.settings.sideRenderThickness;
+}
+
+/**
+ * Resolve effective total thickness (in grid cells) for a CrossPlatformPair.
+ * Falls back to global `islandRenderThickness` unless overridden via `pair.overrideThickness`.
+ */
+export function getCrossPlatformPairEffectiveThickness(
+  project: RailLineProject,
+  pair: CrossPlatformPair,
+): number {
+  if (
+    pair.overrideThickness !== undefined &&
+    Number.isFinite(pair.overrideThickness) &&
+    pair.overrideThickness > 0
+  ) {
+    return pair.overrideThickness;
+  }
+  return project.settings.islandRenderThickness;
+}
+
+/**
+ * Normal offset in integer grid steps from platform center to its slotA (-1, -2, ...) / slotB (+1, +2, ...) track.
+ * Automatically expands outward onto strictly integer grid lines whenever a platform's custom or global
+ * thickness exceeds the standard track clearance so wide special platforms never cover their own tracks.
  */
 export function getSlotTrackNormalOffset(
   project: RailLineProject,
@@ -247,12 +286,30 @@ export function getSlotTrackNormalOffset(
   slot: 'slotA' | 'slotB',
 ): number {
   const sign = slot === 'slotA' ? -1 : 1;
+
+  // CrossPlatformPair halves sit at ±1 grid from the shared seam; outer track clears total pair thickness
+  const pair = findCrossPlatformPairForPlatform(project, platform.id);
+  if (pair) {
+    const totalT = getCrossPlatformPairEffectiveThickness(project, pair);
+    const halfFromSeam = Math.max(
+      Math.round(project.settings.islandTrackGapGrids / 2),
+      Math.ceil(totalT / 2 + 0.35),
+    );
+    return sign * Math.max(1, halfFromSeam - 1);
+  }
+
   const hasA = platform.slotA.trackEdgeId !== UNBOUND_ID;
   const hasB = platform.slotB.trackEdgeId !== UNBOUND_ID;
+  const thickness = getPlatformEffectiveThickness(project, platform);
+
   if (hasA && hasB) {
-    return sign * Math.round(project.settings.islandTrackGapGrids / 2);
+    const defaultHalfGap = Math.round(project.settings.islandTrackGapGrids / 2);
+    const minRequired = Math.ceil(thickness / 2 + 0.35);
+    return sign * Math.max(defaultHalfGap, minRequired);
   }
-  return sign * 1;
+
+  const minRequired = Math.ceil(thickness / 2 + 0.3);
+  return sign * Math.max(1, minRequired);
 }
 
 /**

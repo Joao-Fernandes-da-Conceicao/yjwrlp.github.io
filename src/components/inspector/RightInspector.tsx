@@ -149,12 +149,12 @@ export const RightInspector: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="block">
-                  <span className="text-slate-500">岛式厚度(格)</span>
+                  <span className="text-slate-500">默认岛式宽度(格)</span>
                   <input
                     type="number"
                     step={0.1}
-                    min={1}
-                    max={3}
+                    min={0.5}
+                    max={12}
                     value={project.settings.islandRenderThickness}
                     onChange={(e) =>
                       updateProjectSettings({
@@ -165,12 +165,12 @@ export const RightInspector: React.FC = () => {
                   />
                 </label>
                 <label className="block">
-                  <span className="text-slate-500">侧式厚度(格)</span>
+                  <span className="text-slate-500">默认侧式宽度(格)</span>
                   <input
                     type="number"
                     step={0.05}
-                    min={0.5}
-                    max={2}
+                    min={0.3}
+                    max={12}
                     value={project.settings.sideRenderThickness}
                     onChange={(e) =>
                       updateProjectSettings({
@@ -665,6 +665,79 @@ export const RightInspector: React.FC = () => {
                 </select>
               </div>
 
+              <div className="p-2 rounded border border-slate-200 bg-slate-50 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600 font-medium">
+                    站台总宽度覆写 (格)
+                  </span>
+                  {pair.overrideThickness !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCrossPlatformPair(pair.id, {
+                          overrideThickness: undefined,
+                        })
+                      }
+                      className="text-[11px] text-blue-600 hover:underline cursor-pointer"
+                    >
+                      恢复全局 ({project.settings.islandRenderThickness})
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  step={0.1}
+                  min={0.5}
+                  max={12}
+                  placeholder={`全局默认 (${project.settings.islandRenderThickness} 格)`}
+                  value={pair.overrideThickness ?? ''}
+                  onChange={(e) =>
+                    updateCrossPlatformPair(pair.id, {
+                      overrideThickness:
+                        e.target.value === ''
+                          ? undefined
+                          : Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-2 py-1 border border-slate-200 rounded bg-white"
+                />
+                <div className="grid grid-cols-5 gap-1">
+                  {[
+                    { label: '默认', val: undefined as number | undefined },
+                    { label: '2.5', val: 2.5 },
+                    { label: '3.5', val: 3.5 },
+                    { label: '5', val: 5 },
+                    { label: '6', val: 6 },
+                  ].map((preset) => {
+                    const active =
+                      preset.val === undefined
+                        ? pair.overrideThickness === undefined
+                        : pair.overrideThickness === preset.val;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          updateCrossPlatformPair(pair.id, {
+                            overrideThickness: preset.val,
+                          })
+                        }
+                        className={`py-0.5 rounded border text-[11px] cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  超宽时外侧股道自动外扩至整数格，不遮挡线路
+                </div>
+              </div>
+
               <div className="space-y-1.5 pt-2 border-t border-slate-200">
                 <div className="text-slate-500 font-medium">分别编辑两个半台</div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -837,6 +910,97 @@ export const RightInspector: React.FC = () => {
                   />
                 </label>
               </div>
+
+              {/* Per-platform width/thickness override (falls back to global default) */}
+              {!pair && (() => {
+                const isIsland = topo.derivedType === 'island';
+                const globalDefault = isIsland
+                  ? project.settings.islandRenderThickness
+                  : project.settings.sideRenderThickness;
+                const presets = isIsland
+                  ? [
+                      { label: '默认', val: undefined as number | undefined },
+                      { label: '2.5', val: 2.5 },
+                      { label: '3.5', val: 3.5 },
+                      { label: '5', val: 5 },
+                      { label: '6', val: 6 },
+                    ]
+                  : [
+                      { label: '默认', val: undefined as number | undefined },
+                      { label: '1.5', val: 1.5 },
+                      { label: '2.5', val: 2.5 },
+                      { label: '3.5', val: 3.5 },
+                      { label: '5', val: 5 },
+                    ];
+                return (
+                  <div className="p-2 rounded border border-slate-200 bg-slate-50 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600 font-medium">
+                        站台宽度覆写 (格)
+                      </span>
+                      {p.overrideThickness !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePlatform(p.id, {
+                              overrideThickness: undefined,
+                            })
+                          }
+                          className="text-[11px] text-blue-600 hover:underline cursor-pointer"
+                        >
+                          恢复全局 ({globalDefault})
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0.3}
+                      max={12}
+                      placeholder={`全局默认 (${globalDefault} 格)`}
+                      value={p.overrideThickness ?? ''}
+                      onChange={(e) =>
+                        updatePlatform(p.id, {
+                          overrideThickness:
+                            e.target.value === ''
+                              ? undefined
+                              : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-1 border border-slate-200 rounded bg-white"
+                    />
+                    <div className="grid grid-cols-5 gap-1">
+                      {presets.map((preset) => {
+                        const active =
+                          preset.val === undefined
+                            ? p.overrideThickness === undefined
+                            : p.overrideThickness === preset.val;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() =>
+                              updatePlatform(p.id, {
+                                overrideThickness: preset.val,
+                              })
+                            }
+                            className={`py-0.5 rounded border text-[11px] cursor-pointer ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      留空沿用全局默认值；超宽时附着股道自动外扩至整数格避免遮挡
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Interface text/arrow color: strictly white (default) or black */}
               {(() => {

@@ -139,6 +139,8 @@ export interface PlatformEntity {
   carCount: number;
   /** Optional per-platform override when bound to a line */
   overrideCarCount?: number;
+  /** Optional per-platform thickness/width override in grid units (undefined = follow global default) */
+  overrideThickness?: number;
   /** Renders as separated island platform (two narrow strips + cross passages) */
   isSeparated?: boolean;
   opacityMode: OpacityMode;
@@ -163,6 +165,8 @@ export interface CrossPlatformPair {
   alignment: CrossPlatformAlignment;
   /** Supports separated-island appearance even for cross-platform interchange */
   isSeparated?: boolean;
+  /** Optional per-pair total thickness/width override in grid units (undefined = follow global islandRenderThickness) */
+  overrideThickness?: number;
   seamStyle: 'line' | 'none' | 'dashed';
 }
 

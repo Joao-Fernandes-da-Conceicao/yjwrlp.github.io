@@ -7,7 +7,9 @@ import {
 import {
   computeOctilinearGridPoints,
   computeParallelTrackWaypoints,
+  getCrossPlatformPairEffectiveThickness,
   getPlatformAxialSpan,
+  getPlatformEffectiveThickness,
   syncAllPlatformPorts,
 } from '../src/core/geometry/grid';
 import {
@@ -654,5 +656,67 @@ describe('Core integer-grid platform & track model', () => {
     const chains = extractTrackChains(project);
     expect(chains).toHaveLength(2);
     expect(chains.every((c) => c.nodeIds.length === 3)).toBe(true);
+  });
+
+  it('supports per-platform & cross-platform width override with global fallback and integer track auto-expansion', () => {
+    const project = createEmptyProject();
+    const islandRes = placeStationTemplate(project, {
+      preset: 'island',
+      x: 20,
+      y: 20,
+      carCount: 6,
+    });
+    const islandId = islandRes.platformIds[0];
+    const island = project.platforms[islandId];
+
+    // Defaults to global islandRenderThickness (1.85) with tracks at ±2 (y=18, y=22)
+    expect(getPlatformEffectiveThickness(project, island)).toBe(
+      project.settings.islandRenderThickness,
+    );
+    const edgeA = project.trackEdges[island.slotA.trackEdgeId];
+    const edgeB = project.trackEdges[island.slotB.trackEdgeId];
+    expect(project.trackNodes[edgeA.sourceNodeId].y).toBe(18);
+    expect(project.trackNodes[edgeB.sourceNodeId].y).toBe(22);
+
+    // Override island thickness to a very wide 6 grids -> tracks automatically expand outward to ±4 (y=16, y=24)
+    island.overrideThickness = 6;
+    syncAllPlatformPorts(project);
+    expect(getPlatformEffectiveThickness(project, island)).toBe(6);
+    expect(project.trackNodes[edgeA.sourceNodeId].y).toBe(16);
+    expect(project.trackNodes[edgeB.sourceNodeId].y).toBe(24);
+    expect(Number.isInteger(project.trackNodes[edgeA.sourceNodeId].y)).toBe(true);
+    expect(Number.isInteger(project.trackNodes[edgeB.sourceNodeId].y)).toBe(true);
+
+    // Clearing override falls back to global default and snaps tracks back to ±2
+    island.overrideThickness = undefined;
+    syncAllPlatformPorts(project);
+    expect(getPlatformEffectiveThickness(project, island)).toBe(
+      project.settings.islandRenderThickness,
+    );
+    expect(project.trackNodes[edgeA.sourceNodeId].y).toBe(18);
+    expect(project.trackNodes[edgeB.sourceNodeId].y).toBe(22);
+
+    // CrossPlatformPair width override also expands outer tracks cleanly
+    const cpRes = placeStationTemplate(project, {
+      preset: 'cross_platform',
+      x: 50,
+      y: 20,
+      carCount: 6,
+      carCountB: 6,
+    });
+    const pair = project.crossPlatformPairs[cpRes.crossPlatformPairId!];
+    const pA = project.platforms[pair.platformAId];
+    const pB = project.platforms[pair.platformBId];
+    expect(getCrossPlatformPairEffectiveThickness(project, pair)).toBe(
+      project.settings.islandRenderThickness,
+    );
+    expect(project.trackNodes[project.trackEdges[pA.slotA.trackEdgeId].sourceNodeId].y).toBe(18);
+    expect(project.trackNodes[project.trackEdges[pB.slotB.trackEdgeId].sourceNodeId].y).toBe(22);
+
+    pair.overrideThickness = 5;
+    syncAllPlatformPorts(project);
+    expect(getCrossPlatformPairEffectiveThickness(project, pair)).toBe(5);
+    expect(project.trackNodes[project.trackEdges[pA.slotA.trackEdgeId].sourceNodeId].y).toBe(17);
+    expect(project.trackNodes[project.trackEdges[pB.slotB.trackEdgeId].sourceNodeId].y).toBe(23);
   });
 });

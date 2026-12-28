@@ -45,6 +45,7 @@ export const RightInspector: React.FC = () => {
   const rotatePlatformTo = useEditorStore((s) => s.rotatePlatformTo);
   const updatePlatformSlot = useEditorStore((s) => s.updatePlatformSlot);
   const upgradePlatformToSpanish = useEditorStore((s) => s.upgradePlatformToSpanish);
+  const appendPlatformOnSlot = useEditorStore((s) => s.appendPlatformOnSlot);
   const updateCrossPlatformPair = useEditorStore((s) => s.updateCrossPlatformPair);
   const unbindCrossPlatformPair = useEditorStore((s) => s.unbindCrossPlatformPair);
   const updateTrackEdges = useEditorStore((s) => s.updateTrackEdges);
@@ -675,9 +676,13 @@ export const RightInspector: React.FC = () => {
                         ? '侧式站台'
                         : '游离站台'}
                   </span>
-                  {topo.isSpanishPart && (
+                  {topo.hasSharedTrack && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">
-                      西班牙式
+                      {topo.sharedTrackRole === 'double_island'
+                        ? '双岛共享股道'
+                        : topo.sharedTrackRole === 'single_track_dual'
+                          ? '单线双侧夹轨'
+                          : '西班牙式 / 双侧夹轨'}
                     </span>
                   )}
                 </div>
@@ -949,16 +954,77 @@ export const RightInspector: React.FC = () => {
                 );
               })}
 
-              {/* Upgrade Island -> Spanish */}
-              {topo.derivedType === 'island' && !topo.isSpanishPart && (
-                <button
-                  onClick={() => upgradePlatformToSpanish(p.id)}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 font-medium cursor-pointer"
-                >
-                  <Split className="w-3.5 h-3.5" />
-                  <span>外侧加装侧式站台 → 升级为西班牙式</span>
-                </button>
-              )}
+              {/* Atomic incremental extension along free outer side of bound platform track(s) */}
+              {(() => {
+                const edgeA =
+                  p.slotA.trackEdgeId !== UNBOUND_ID
+                    ? project.trackEdges[p.slotA.trackEdgeId]
+                    : null;
+                const edgeB =
+                  p.slotB.trackEdgeId !== UNBOUND_ID
+                    ? project.trackEdges[p.slotB.trackEdgeId]
+                    : null;
+                const canExtendA = Boolean(
+                  edgeA && edgeA.edgeKind === 'platform' && !edgeA.leftBinding,
+                );
+                const canExtendB = Boolean(
+                  edgeB && edgeB.edgeKind === 'platform' && !edgeB.rightBinding,
+                );
+                if (!canExtendA && !canExtendB) return null;
+
+                return (
+                  <div className="p-2.5 rounded-lg border border-purple-200 bg-purple-50/50 space-y-1.5">
+                    <div className="font-semibold text-purple-900 flex items-center gap-1">
+                      <Split className="w-3.5 h-3.5" />
+                      <span>共享股道外侧追加站台（自由拼接）</span>
+                    </div>
+                    {canExtendA && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => appendPlatformOnSlot(p.id, 'slotA', 'side')}
+                          className="py-1 px-1.5 rounded bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 cursor-pointer"
+                          title="在 A 侧股道外侧追加一个侧式站台（共享该股道）"
+                        >
+                          + A侧追加侧式
+                        </button>
+                        <button
+                          onClick={() => appendPlatformOnSlot(p.id, 'slotA', 'island')}
+                          className="py-1 px-1.5 rounded bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 cursor-pointer"
+                          title="在 A 侧股道外侧追加一个岛式站台（构成双岛三线 / 三岛四线）"
+                        >
+                          + A侧追加岛式
+                        </button>
+                      </div>
+                    )}
+                    {canExtendB && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => appendPlatformOnSlot(p.id, 'slotB', 'side')}
+                          className="py-1 px-1.5 rounded bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 cursor-pointer"
+                          title="在 B 侧股道外侧追加一个侧式站台（共享该股道）"
+                        >
+                          + B侧追加侧式
+                        </button>
+                        <button
+                          onClick={() => appendPlatformOnSlot(p.id, 'slotB', 'island')}
+                          className="py-1 px-1.5 rounded bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 cursor-pointer"
+                          title="在 B 侧股道外侧追加一个岛式站台（构成双岛三线 / 三岛四线）"
+                        >
+                          + B侧追加岛式
+                        </button>
+                      </div>
+                    )}
+                    {canExtendA && canExtendB && topo.derivedType === 'island' && (
+                      <button
+                        onClick={() => upgradePlatformToSpanish(p.id)}
+                        className="w-full py-1 rounded bg-purple-600 text-white hover:bg-purple-700 font-medium cursor-pointer"
+                      >
+                        一键两侧加侧式 → 升级西班牙式
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Soft Binding Section (LineNode / Line / Station) */}
               <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">

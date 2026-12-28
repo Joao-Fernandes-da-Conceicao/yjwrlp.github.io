@@ -48,6 +48,9 @@ const STATION_PRESETS: Array<{ value: StationTemplateKind; label: string }> = [
   { value: 'double_side', label: '双侧式' },
   { value: 'single_side', label: '单侧式' },
   { value: 'spanish', label: '西班牙式' },
+  { value: 'double_island_3track', label: '双岛三线' },
+  { value: 'double_island_4track', label: '双岛四线' },
+  { value: 'island_side_3track', label: '岛侧混合' },
   { value: 'cross_platform', label: '同台换乘' },
 ];
 

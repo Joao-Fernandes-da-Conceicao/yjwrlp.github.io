@@ -16,6 +16,7 @@ import {
   extractTrackChains,
 } from '../src/core/topology/analysis';
 import {
+  appendAdjacentPlatform,
   connectGridPointsOctilinear,
   deleteLineNode,
   deletePlatform,
@@ -498,5 +499,65 @@ describe('Core integer-grid platform & track model', () => {
     expect(newStationId).not.toBeNull();
     expect(project.stations[solo.stationId]).toBeUndefined();
     expect(project.stations[newStationId!]).toBeDefined();
+  });
+
+  it('supports double-island 3-track (凉帽山) & incremental shared-track platform assembly using pure 1/2-slot primitives', () => {
+    const project = createEmptyProject();
+    const res = placeStationTemplate(project, {
+      preset: 'double_island_3track',
+      x: 20,
+      y: 20,
+      carCount: 6,
+      color: '#ec4899',
+      stationName: '凉帽山',
+    });
+
+    expect(res.platformIds).toHaveLength(2);
+    expect(res.trackEdgeIds).toHaveLength(3);
+
+    const [pAId, pBId] = res.platformIds;
+    const [t1Id, t2Id, t3Id] = res.trackEdgeIds;
+
+    // Cross-section strictly integer: Track1 y=16, IslandA y=18, Shared Track2 y=20, IslandB y=22, Track3 y=24
+    expect(project.platforms[pAId].y).toBe(18);
+    expect(project.platforms[pBId].y).toBe(22);
+    expect(project.trackNodes[project.trackEdges[t1Id].sourceNodeId].y).toBe(16);
+    expect(project.trackNodes[project.trackEdges[t2Id].sourceNodeId].y).toBe(20);
+    expect(project.trackNodes[project.trackEdges[t3Id].sourceNodeId].y).toBe(24);
+
+    // Center track is dual-bound to both islands and recognized as double_island shared track
+    const t2 = project.trackEdges[t2Id];
+    expect(t2.leftBinding?.platformId).toBe(pAId);
+    expect(t2.rightBinding?.platformId).toBe(pBId);
+    const topoA = derivePlatformTopology(project, project.platforms[pAId]);
+    expect(topoA.derivedType).toBe('island');
+    expect(topoA.sharedTrackRole).toBe('double_island');
+
+    // Deleting Island A safely keeps Island B AND preserves the shared center track t2!
+    deletePlatform(project, pAId);
+    expect(project.trackEdges[t2Id]).toBeDefined();
+    expect(project.platforms[pBId]).toBeDefined();
+    expect(derivePlatformTopology(project, project.platforms[pBId]).derivedType).toBe('island');
+
+    // Incremental assembly: from remaining Island B, append a new island on slotB => back to double-island 3-track!
+    const pCId = appendAdjacentPlatform(project, pBId, 'slotB', 'island');
+    expect(pCId).not.toBeNull();
+    expect(project.platforms[pCId!].y).toBe(26);
+    expect(derivePlatformTopology(project, project.platforms[pCId!]).derivedType).toBe('island');
+    expect(derivePlatformTopology(project, project.platforms[pCId!]).sharedTrackRole).toBe('double_island');
+
+    // Also test double_island_4track & island_side_3track presets keep all nodes strictly integer
+    const di4 = placeStationTemplate(project, { preset: 'double_island_4track', x: 60, y: 20 });
+    expect(di4.platformIds).toHaveLength(2);
+    expect(di4.trackEdgeIds).toHaveLength(4);
+
+    const is3 = placeStationTemplate(project, { preset: 'island_side_3track', x: 60, y: 40 });
+    expect(is3.platformIds).toHaveLength(2);
+    expect(is3.trackEdgeIds).toHaveLength(3);
+
+    for (const node of Object.values(project.trackNodes)) {
+      expect(Number.isInteger(node.x)).toBe(true);
+      expect(Number.isInteger(node.y)).toBe(true);
+    }
   });
 });

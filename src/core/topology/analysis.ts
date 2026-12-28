@@ -22,32 +22,55 @@ export type DerivedPlatformType = 'standalone' | 'side' | 'island';
 export interface PlatformTopologyInfo {
   derivedType: DerivedPlatformType;
   isCrossPlatformHalf: boolean;
+  /** True whenever any attached platform track is sandwiched on both sides (Spanish, double-island-3-track, etc.) */
+  hasSharedTrack: boolean;
+  /** Back-compat alias for hasSharedTrack */
   isSpanishPart: boolean;
+  /** Human-readable badge for dual-bound track layouts */
+  sharedTrackRole: 'none' | 'spanish' | 'double_island' | 'single_track_dual';
   effectiveColor: string;
   effectiveCarCount: number;
   lineName: string | null;
+}
+
+function rawSlotType(p: PlatformEntity): DerivedPlatformType {
+  const a = p.slotA.trackEdgeId !== UNBOUND_ID;
+  const b = p.slotB.trackEdgeId !== UNBOUND_ID;
+  if (a && b) return 'island';
+  if (a || b) return 'side';
+  return 'standalone';
 }
 
 export function derivePlatformTopology(
   project: RailLineProject,
   platform: PlatformEntity,
 ): PlatformTopologyInfo {
-  const hasA = platform.slotA.trackEdgeId !== UNBOUND_ID;
-  const hasB = platform.slotB.trackEdgeId !== UNBOUND_ID;
-
-  let derivedType: DerivedPlatformType = 'standalone';
-  if (hasA && hasB) derivedType = 'island';
-  else if (hasA || hasB) derivedType = 'side';
+  const derivedType = rawSlotType(platform);
 
   const isCrossPlatformHalf =
     findCrossPlatformPairForPlatform(project, platform.id) !== null;
 
-  let isSpanishPart = false;
+  let hasSharedTrack = false;
+  let sharedTrackRole: PlatformTopologyInfo['sharedTrackRole'] = 'none';
+
   for (const edgeId of [platform.slotA.trackEdgeId, platform.slotB.trackEdgeId]) {
     if (edgeId === UNBOUND_ID) continue;
     const edge = project.trackEdges[edgeId];
     if (edge && edge.leftBinding && edge.rightBinding) {
-      isSpanishPart = true;
+      hasSharedTrack = true;
+      const otherBinding =
+        edge.leftBinding.platformId === platform.id
+          ? edge.rightBinding
+          : edge.leftBinding;
+      const otherPlat = project.platforms[otherBinding.platformId];
+      const otherType = otherPlat ? rawSlotType(otherPlat) : 'standalone';
+      if (derivedType === 'island' && otherType === 'island') {
+        sharedTrackRole = 'double_island';
+      } else if (derivedType === 'side' && otherType === 'side') {
+        sharedTrackRole = 'single_track_dual';
+      } else {
+        sharedTrackRole = 'spanish';
+      }
       break;
     }
   }
@@ -57,7 +80,9 @@ export function derivePlatformTopology(
   return {
     derivedType,
     isCrossPlatformHalf,
-    isSpanishPart,
+    hasSharedTrack,
+    isSpanishPart: hasSharedTrack,
+    sharedTrackRole,
     effectiveColor: getPlatformEffectiveColor(project, platform),
     effectiveCarCount: getPlatformEffectiveCarCount(project, platform),
     lineName: line ? line.name : null,

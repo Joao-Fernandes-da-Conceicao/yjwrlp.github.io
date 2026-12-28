@@ -28,6 +28,7 @@ import {
   getPlatformEffectiveColor,
   getPlatformEffectiveTextColor,
   getPlatformLine,
+  getSlotTrackNormalOffset,
   isPointStrictlyOnSegment,
   snapInt,
   syncAllPlatformPorts,
@@ -41,6 +42,9 @@ export type StationTemplateKind =
   | 'double_side'
   | 'single_side'
   | 'spanish'
+  | 'double_island_3track'
+  | 'double_island_4track'
+  | 'island_side_3track'
   | 'cross_platform';
 
 export interface PlaceStationOptions {
@@ -383,6 +387,228 @@ export function placeStationTemplate(
     project.platforms[pBotId] = pBot;
     platformIds.push(pTopId, pMidId, pBotId);
     trackEdgeIds.push(tA.edge.id, tB.edge.id);
+  } else if (opts.preset === 'double_island_3track') {
+    // Double-Island 3-Track (e.g. Shenzhen Line 10 凉帽山 / Guangzhou 体育西路):
+    // Track1 (-4n) — IslandA (-2n) — Shared Track2 (0) — IslandB (+2n) — Track3 (+4n)
+    const lnId = makeLineNode(lineId);
+    const pAId = allocId(project);
+    const pBId = allocId(project);
+    const t1 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t2 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t3 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const pA: PlatformEntity = {
+      id: pAId,
+      lineNodeId: lnId,
+      x: gx - 2 * n.x,
+      y: gy - 2 * n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t1.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t2.edge.id,
+        platformNo: '3',
+        direction: 'both',
+        boardingMode: 'both',
+      },
+    };
+    const pB: PlatformEntity = {
+      id: pBId,
+      lineNodeId: lnId,
+      x: gx + 2 * n.x,
+      y: gy + 2 * n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t2.edge.id,
+        platformNo: '4',
+        direction: 'both',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t3.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+    };
+
+    t1.edge.rightBinding = { platformId: pAId, slot: 'slotA' };
+    // Center track is dual-bound to both islands (same atomic primitive as Spanish!)
+    t2.edge.leftBinding = { platformId: pAId, slot: 'slotB' };
+    t2.edge.rightBinding = { platformId: pBId, slot: 'slotA' };
+    t3.edge.leftBinding = { platformId: pBId, slot: 'slotB' };
+
+    project.platforms[pAId] = pA;
+    project.platforms[pBId] = pB;
+    platformIds.push(pAId, pBId);
+    trackEdgeIds.push(t1.edge.id, t2.edge.id, t3.edge.id);
+  } else if (opts.preset === 'double_island_4track') {
+    // Double-Island 4-Track (express/local overtaking or branch junction):
+    // Track1 (-5n) — IslandA (-3n) — Track2 (-1n) | Track3 (+1n) — IslandB (+3n) — Track4 (+5n)
+    const lnId = makeLineNode(lineId);
+    const pAId = allocId(project);
+    const pBId = allocId(project);
+    const t1 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t2 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t3 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t4 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const pA: PlatformEntity = {
+      id: pAId,
+      lineNodeId: lnId,
+      x: gx - 3 * n.x,
+      y: gy - 3 * n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t1.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t2.edge.id,
+        platformNo: '3',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+    };
+    const pB: PlatformEntity = {
+      id: pBId,
+      lineNodeId: lnId,
+      x: gx + 3 * n.x,
+      y: gy + 3 * n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t3.edge.id,
+        platformNo: '4',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t4.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+    };
+
+    t1.edge.rightBinding = { platformId: pAId, slot: 'slotA' };
+    t2.edge.leftBinding = { platformId: pAId, slot: 'slotB' };
+    t3.edge.rightBinding = { platformId: pBId, slot: 'slotA' };
+    t4.edge.leftBinding = { platformId: pBId, slot: 'slotB' };
+
+    project.platforms[pAId] = pA;
+    project.platforms[pBId] = pB;
+    platformIds.push(pAId, pBId);
+    trackEdgeIds.push(t1.edge.id, t2.edge.id, t3.edge.id, t4.edge.id);
+  } else if (opts.preset === 'island_side_3track') {
+    // Island + Side Mixed 3-Track:
+    // Track1 (-3n) — Island (-1n) — Track2 (+1n) | Track3 (+3n) — Side (+4n)
+    const lnId = makeLineNode(lineId);
+    const pIslandId = allocId(project);
+    const pSideId = allocId(project);
+    const t1 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t2 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+    const t3 = createPlatformTrackPair(project, lineId, color, style, zLayer);
+
+    const pIsland: PlatformEntity = {
+      id: pIslandId,
+      lineNodeId: lnId,
+      x: gx - n.x,
+      y: gy - n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(opts.isSeparated),
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t1.edge.id,
+        platformNo: '1',
+        direction: 'backward',
+        boardingMode: 'both',
+      },
+      slotB: {
+        ...createEmptySlot(),
+        trackEdgeId: t2.edge.id,
+        platformNo: '3',
+        direction: 'both',
+        boardingMode: 'both',
+      },
+    };
+    const pSide: PlatformEntity = {
+      id: pSideId,
+      lineNodeId: lnId,
+      x: gx + 4 * n.x,
+      y: gy + 4 * n.y,
+      angle,
+      color,
+      textColor,
+      carCount,
+      opacityMode,
+      zLayer,
+      layerLabel: opts.layerLabel,
+      slotA: {
+        ...createEmptySlot(),
+        trackEdgeId: t3.edge.id,
+        platformNo: '2',
+        direction: 'forward',
+        boardingMode: 'both',
+      },
+      slotB: createEmptySlot(),
+    };
+
+    t1.edge.rightBinding = { platformId: pIslandId, slot: 'slotA' };
+    t2.edge.leftBinding = { platformId: pIslandId, slot: 'slotB' };
+    t3.edge.rightBinding = { platformId: pSideId, slot: 'slotA' };
+
+    project.platforms[pIslandId] = pIsland;
+    project.platforms[pSideId] = pSide;
+    platformIds.push(pIslandId, pSideId);
+    trackEdgeIds.push(t1.edge.id, t2.edge.id, t3.edge.id);
   } else if (opts.preset === 'cross_platform') {
     const lineBId = opts.lineBId ?? UNBOUND_ID;
     const lineB = lineBId !== UNBOUND_ID ? project.lines[lineBId] : null;
@@ -483,6 +709,133 @@ export function placeStationTemplate(
   syncAllPlatformPorts(project);
   syncTrackNodeKinds(project);
   return { stationId, lineNodeIds, platformIds, trackEdgeIds };
+}
+
+/**
+ * Atomic incremental platform builder:
+ * Given an existing platform and one of its bound track slots (slotA = -n, slotB = +n),
+ * attach a new Side or Island platform on the FREE outer side of that track (sharing that track!).
+ * - Island + append 'side' on both slots => Spanish solution (3 platforms, 2 tracks)
+ * - Island + append 'island' on one slot => Double-Island 3-Track (凉帽山)
+ * - Repeat => Triple-Island 4-Track, etc.
+ * - Single-Side + append 'side' => Single-Track Dual-Side (2 platforms, 1 track)
+ */
+export function appendAdjacentPlatform(
+  project: RailLineProject,
+  basePlatformId: EntityId,
+  side: 'slotA' | 'slotB',
+  newKind: 'side' | 'island',
+): EntityId | null {
+  const base = project.platforms[basePlatformId];
+  if (!base) return null;
+
+  const sharedEdgeId = base[side].trackEdgeId;
+  if (sharedEdgeId === UNBOUND_ID) return null;
+  const sharedEdge = project.trackEdges[sharedEdgeId];
+  if (!sharedEdge || sharedEdge.edgeKind !== 'platform') return null;
+
+  // dir = -1 when extending from slotA (negative normal), +1 when extending from slotB (positive normal)
+  const dir = side === 'slotA' ? -1 : 1;
+  const freeBindingKey = dir === -1 ? 'leftBinding' : 'rightBinding';
+  if (sharedEdge[freeBindingKey]) {
+    // That outer side of the shared track already has a platform bound
+    return null;
+  }
+
+  const { n } = getOrientationVectors(base.angle);
+  const baseNormalOff = getSlotTrackNormalOffset(project, base, side);
+  const trackX = base.x + baseNormalOff * n.x;
+  const trackY = base.y + baseNormalOff * n.y;
+
+  const color = getPlatformEffectiveColor(project, base);
+  const textColor = getPlatformEffectiveTextColor(project, base);
+  const carCount = getPlatformEffectiveCarCount(project, base);
+  const ln = base.lineNodeId !== UNBOUND_ID ? project.lineNodes[base.lineNodeId] : null;
+  const lineId = ln ? ln.lineId : sharedEdge.lineId;
+
+  const newId = allocId(project);
+  const facingSlot: 'slotA' | 'slotB' = side === 'slotA' ? 'slotB' : 'slotA';
+  const outerSlot: 'slotA' | 'slotB' = side;
+
+  if (newKind === 'side') {
+    const newX = snapInt(trackX + dir * 1 * n.x);
+    const newY = snapInt(trackY + dir * 1 * n.y);
+    const newPlat: PlatformEntity = {
+      id: newId,
+      lineNodeId: base.lineNodeId,
+      x: newX,
+      y: newY,
+      angle: base.angle,
+      color,
+      textColor,
+      carCount,
+      opacityMode: base.opacityMode,
+      zLayer: base.zLayer,
+      slotA: createEmptySlot(),
+      slotB: createEmptySlot(),
+    };
+    newPlat[facingSlot] = {
+      ...createEmptySlot(),
+      trackEdgeId: sharedEdge.id,
+      platformNo: '',
+      direction: base[side].direction ?? 'forward',
+      boardingMode: 'alight_only',
+    };
+
+    sharedEdge[freeBindingKey] = { platformId: newId, slot: facingSlot };
+    project.platforms[newId] = newPlat;
+  } else {
+    // New island platform centered 2 grids beyond the shared track + fresh outer track 2 grids beyond that
+    const newX = snapInt(trackX + dir * 2 * n.x);
+    const newY = snapInt(trackY + dir * 2 * n.y);
+    const outerTrack = createPlatformTrackPair(
+      project,
+      lineId,
+      color,
+      sharedEdge.style,
+      base.zLayer,
+    );
+
+    const newPlat: PlatformEntity = {
+      id: newId,
+      lineNodeId: base.lineNodeId,
+      x: newX,
+      y: newY,
+      angle: base.angle,
+      color,
+      textColor,
+      carCount,
+      isSeparated: Boolean(base.isSeparated),
+      opacityMode: base.opacityMode,
+      zLayer: base.zLayer,
+      slotA: createEmptySlot(),
+      slotB: createEmptySlot(),
+    };
+    newPlat[facingSlot] = {
+      ...createEmptySlot(),
+      trackEdgeId: sharedEdge.id,
+      platformNo: '3',
+      direction: 'both',
+      boardingMode: 'both',
+    };
+    newPlat[outerSlot] = {
+      ...createEmptySlot(),
+      trackEdgeId: outerTrack.edge.id,
+      platformNo: '4',
+      direction: dir === -1 ? 'backward' : 'forward',
+      boardingMode: 'both',
+    };
+
+    sharedEdge[freeBindingKey] = { platformId: newId, slot: facingSlot };
+    // Outer track's inner face binds to newPlat[outerSlot]
+    const outerTrackInnerKey = dir === -1 ? 'rightBinding' : 'leftBinding';
+    outerTrack.edge[outerTrackInnerKey] = { platformId: newId, slot: outerSlot };
+    project.platforms[newId] = newPlat;
+  }
+
+  syncAllPlatformPorts(project);
+  syncTrackNodeKinds(project);
+  return newId;
 }
 
 /**

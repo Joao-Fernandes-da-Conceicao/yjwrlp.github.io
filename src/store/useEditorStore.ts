@@ -36,6 +36,7 @@ import {
   syncTrackNodeKinds,
 } from '../core/topology/analysis';
 import {
+  appendAdjacentPlatform,
   connectDoubleTrackParallel,
   connectGridPointsOctilinear,
   deleteLine,
@@ -289,6 +290,11 @@ interface EditorStore {
     },
   ) => void;
   upgradePlatformToSpanish: (platformId: EntityId) => void;
+  appendPlatformOnSlot: (
+    platformId: EntityId,
+    side: 'slotA' | 'slotB',
+    kind: 'side' | 'island',
+  ) => void;
 
   updateCrossPlatformPair: (
     pairId: EntityId,
@@ -1347,6 +1353,24 @@ export const useEditorStore = create<EditorStore>((set, get) => {
             ? `已添加 ${addedCount} 个外侧下客侧式站台（升级为西班牙式）`
             : '该站台两侧股道已贴满外侧站台或非岛式站台',
       });
+    },
+
+    appendPlatformOnSlot: (platformId, side, kind) => {
+      let createdId: EntityId | null = null;
+      mutateWithHistory(set, (draft) => {
+        createdId = appendAdjacentPlatform(draft, platformId, side, kind);
+      });
+      if (createdId !== null) {
+        set({
+          selection: { kind: 'platform', id: createdId },
+          toastMessage:
+            kind === 'island'
+              ? `已沿 ${side === 'slotA' ? 'A' : 'B'} 侧共享股道追加新岛式站台 #${createdId}`
+              : `已沿 ${side === 'slotA' ? 'A' : 'B'} 侧共享股道追加新侧式站台 #${createdId}`,
+        });
+      } else {
+        set({ toastMessage: '该侧股道外侧已被占用或未绑定站台股道' });
+      }
     },
 
     updateCrossPlatformPair: (pairId, patch) => {

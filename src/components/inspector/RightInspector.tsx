@@ -66,6 +66,7 @@ export const RightInspector: React.FC = () => {
   const updateStation = useEditorStore((s) => s.updateStation);
   const updateAnnotation = useEditorStore((s) => s.updateAnnotation);
   const addStationNote = useEditorStore((s) => s.addStationNote);
+  const updateStationNote = useEditorStore((s) => s.updateStationNote);
   const removeStationNote = useEditorStore((s) => s.removeStationNote);
   const groupSelectionIntoStation = useEditorStore((s) => s.groupSelectionIntoStation);
   const updateProjectTitle = useEditorStore((s) => s.updateProjectTitle);
@@ -1835,24 +1836,69 @@ export const RightInspector: React.FC = () => {
               </label>
 
               {/* Descriptive notes (for stacked stations etc.) */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-200">
+              <div className="space-y-2 pt-2 border-t border-slate-200">
                 <div className="font-semibold text-slate-700">
                   站台叠落 / 换乘文字说明
                 </div>
                 {st.notes.map((n) => (
                   <div
                     key={n.id}
-                    className="flex items-center justify-between gap-1 p-1.5 rounded bg-slate-50 border border-slate-200"
+                    className="p-2 rounded bg-slate-50 border border-slate-200 space-y-1.5"
                   >
-                    <span className="text-[11px] text-slate-700 break-all">
-                      {n.text}
-                    </span>
-                    <button
-                      onClick={() => removeStationNote(st.id, n.id)}
-                      className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={n.text}
+                        onChange={(e) =>
+                          updateStationNote(st.id, n.id, { text: e.target.value })
+                        }
+                        className="flex-1 px-1.5 py-0.5 text-[11px] text-slate-800 bg-white border border-slate-200 rounded min-w-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeStationNote(st.id, n.id)}
+                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                        title="删除此说明"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="block">
+                        <span className="text-[10px] text-slate-500">说明偏移 X</span>
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={n.offset.x}
+                          onChange={(e) =>
+                            updateStationNote(st.id, n.id, {
+                              offset: {
+                                ...n.offset,
+                                x: Number(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full mt-0.5 px-1.5 py-0.5 text-[11px] bg-white border border-slate-200 rounded"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-slate-500">说明偏移 Y</span>
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={n.offset.y}
+                          onChange={(e) =>
+                            updateStationNote(st.id, n.id, {
+                              offset: {
+                                ...n.offset,
+                                y: Number(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full mt-0.5 px-1.5 py-0.5 text-[11px] bg-white border border-slate-200 rounded"
+                        />
+                      </label>
+                    </div>
                   </div>
                 ))}
                 <div className="flex gap-1">
@@ -1861,9 +1907,17 @@ export const RightInspector: React.FC = () => {
                     placeholder="如 -2F 1号线 / -3F 2号线"
                     value={noteText}
                     onChange={(e) => setNoteText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && noteText.trim()) {
+                        e.preventDefault();
+                        addStationNote(st.id, noteText);
+                        setNoteText('');
+                      }
+                    }}
                     className="flex-1 px-2 py-1 border border-slate-200 rounded min-w-0"
                   />
                   <button
+                    type="button"
                     onClick={() => {
                       addStationNote(st.id, noteText);
                       setNoteText('');

@@ -65,6 +65,19 @@ type DragState =
       moved: boolean;
     }
   | {
+      kind: 'station_label';
+      stationId: EntityId;
+      lastGrid: GridVec;
+      moved: boolean;
+    }
+  | {
+      kind: 'station_note';
+      stationId: EntityId;
+      noteId: EntityId;
+      lastGrid: GridVec;
+      moved: boolean;
+    }
+  | {
       kind: 'draw_track';
       startGrid: GridVec;
       currGrid: GridVec;
@@ -108,6 +121,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const selectMarqueeRect = useEditorStore((s) => s.selectMarqueeRect);
   const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
   const moveAnnotationLive = useEditorStore((s) => s.moveAnnotationLive);
+  const moveStationLabelOffsetLive = useEditorStore((s) => s.moveStationLabelOffsetLive);
+  const moveStationNoteOffsetLive = useEditorStore((s) => s.moveStationNoteOffsetLive);
 
   const [drag, setDrag] = useState<DragState | null>(null);
   const [legendHovered, setLegendHovered] = useState(false);
@@ -387,6 +402,28 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
       if (g.x !== drag.lastGrid.x || g.y !== drag.lastGrid.y) {
         if (!drag.moved) pushHistorySnapshot();
         moveAnnotationLive(drag.annotationId, g.x, g.y);
+        setDrag({ ...drag, lastGrid: g, moved: true });
+      }
+      return;
+    }
+
+    if (drag.kind === 'station_label') {
+      const dx = g.x - drag.lastGrid.x;
+      const dy = g.y - drag.lastGrid.y;
+      if (dx !== 0 || dy !== 0) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveStationLabelOffsetLive(drag.stationId, dx, dy);
+        setDrag({ ...drag, lastGrid: g, moved: true });
+      }
+      return;
+    }
+
+    if (drag.kind === 'station_note') {
+      const dx = g.x - drag.lastGrid.x;
+      const dy = g.y - drag.lastGrid.y;
+      if (dx !== 0 || dy !== 0) {
+        if (!drag.moved) pushHistorySnapshot();
+        moveStationNoteOffsetLive(drag.stationId, drag.noteId, dx, dy);
         setDrag({ ...drag, lastGrid: g, moved: true });
       }
     }
@@ -991,43 +1028,52 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 const isSel = selection?.kind === 'station' && selection.id === st.id;
 
                 return (
-                  <g
-                    key={`label-${st.id}`}
-                    onPointerDown={(e) => {
-                      if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
-                        return;
-                      e.stopPropagation();
-                      setSelection({ kind: 'station', id: st.id });
-                    }}
-                    style={{ cursor: tool === 'select' ? 'pointer' : 'inherit' }}
-                  >
-                    <text
-                      x={lx}
-                      y={ly}
-                      textAnchor="middle"
-                      fontSize={stationFontSize}
-                      fontWeight={700}
-                      fill={isSel ? '#2563eb' : '#0f172a'}
-                      stroke="#ffffff"
-                      strokeWidth={Math.max(3, stationFontSize * 0.24)}
-                      paintOrder="stroke"
+                  <g key={`label-${st.id}`}>
+                    <g
+                      onPointerDown={(e) => {
+                        if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
+                          return;
+                        e.stopPropagation();
+                        setSelection({ kind: 'station', id: st.id });
+                        const g = clientToGrid(e.clientX, e.clientY);
+                        svgRef.current?.setPointerCapture(e.pointerId);
+                        setDrag({
+                          kind: 'station_label',
+                          stationId: st.id,
+                          lastGrid: g,
+                          moved: false,
+                        });
+                      }}
+                      style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
                     >
-                      {st.name}
-                    </text>
-                    {st.subName && (
                       <text
                         x={lx}
-                        y={ly + stationFontSize * 0.95}
+                        y={ly}
                         textAnchor="middle"
-                        fontSize={subNameFontSize}
-                        fill="#64748b"
+                        fontSize={stationFontSize}
+                        fontWeight={700}
+                        fill={isSel ? '#2563eb' : '#0f172a'}
                         stroke="#ffffff"
-                        strokeWidth={Math.max(2.5, subNameFontSize * 0.22)}
+                        strokeWidth={Math.max(3, stationFontSize * 0.24)}
                         paintOrder="stroke"
                       >
-                        {st.subName}
+                        {st.name}
                       </text>
-                    )}
+                      {st.subName && (
+                        <text
+                          x={lx}
+                          y={ly + stationFontSize * 0.95}
+                          textAnchor="middle"
+                          fontSize={subNameFontSize}
+                          fill="#64748b"
+                          stroke="#ffffff"
+                          strokeWidth={Math.max(2.5, subNameFontSize * 0.22)}
+                          paintOrder="stroke"
+                        >
+                          {st.subName}
+                        </text>
+                      )}
+                    </g>
                     {st.notes.map((note) => (
                       <text
                         key={note.id}
@@ -1035,10 +1081,26 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                         y={(bounds.cy + note.offset.y) * gridCellPx}
                         textAnchor="middle"
                         fontSize={noteFontSize}
-                        fill="#475569"
+                        fill={isSel ? '#1d4ed8' : '#475569'}
                         stroke="#ffffff"
                         strokeWidth={Math.max(2.8, noteFontSize * 0.24)}
                         paintOrder="stroke"
+                        style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
+                        onPointerDown={(e) => {
+                          if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
+                            return;
+                          e.stopPropagation();
+                          setSelection({ kind: 'station', id: st.id });
+                          const g = clientToGrid(e.clientX, e.clientY);
+                          svgRef.current?.setPointerCapture(e.pointerId);
+                          setDrag({
+                            kind: 'station_note',
+                            stationId: st.id,
+                            noteId: note.id,
+                            lastGrid: g,
+                            moved: false,
+                          });
+                        }}
                       >
                         {note.text}
                       </text>

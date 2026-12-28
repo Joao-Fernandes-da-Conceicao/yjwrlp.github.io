@@ -349,6 +349,18 @@ interface EditorStore {
     },
   ) => void;
   addStationNote: (stationId: EntityId, text: string) => void;
+  updateStationNote: (
+    stationId: EntityId,
+    noteId: EntityId,
+    patch: { text?: string; offset?: { x: number; y: number } },
+  ) => void;
+  moveStationLabelOffsetLive: (stationId: EntityId, dx: number, dy: number) => void;
+  moveStationNoteOffsetLive: (
+    stationId: EntityId,
+    noteId: EntityId,
+    dx: number,
+    dy: number,
+  ) => void;
   removeStationNote: (stationId: EntityId, noteId: EntityId) => void;
   groupSelectionIntoStation: (name?: string) => void;
 
@@ -1688,6 +1700,54 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           offset: { x: 0, y: 5 + st.notes.length * 2 },
         });
       });
+    },
+
+    updateStationNote: (stationId, noteId, patch) => {
+      mutateWithHistory(set, (draft) => {
+        const st = draft.stations[stationId];
+        if (!st) return;
+        const note = st.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        if (patch.text !== undefined) note.text = patch.text;
+        if (patch.offset !== undefined) {
+          note.offset = {
+            x: Number.isFinite(patch.offset.x) ? patch.offset.x : note.offset.x,
+            y: Number.isFinite(patch.offset.y) ? patch.offset.y : note.offset.y,
+          };
+        }
+      });
+    },
+
+    moveStationLabelOffsetLive: (stationId, dx, dy) => {
+      if (dx === 0 && dy === 0) return;
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          const st = draft.stations[stationId];
+          if (!st) return;
+          st.labelOffset = {
+            x: st.labelOffset.x + dx,
+            y: st.labelOffset.y + dy,
+          };
+        }),
+        saveStatus: 'saving',
+      }));
+    },
+
+    moveStationNoteOffsetLive: (stationId, noteId, dx, dy) => {
+      if (dx === 0 && dy === 0) return;
+      set((state) => ({
+        project: produce(state.project, (draft) => {
+          const st = draft.stations[stationId];
+          if (!st) return;
+          const note = st.notes.find((n) => n.id === noteId);
+          if (!note) return;
+          note.offset = {
+            x: note.offset.x + dx,
+            y: note.offset.y + dy,
+          };
+        }),
+        saveStatus: 'saving',
+      }));
     },
 
     removeStationNote: (stationId, noteId) => {

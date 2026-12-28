@@ -27,6 +27,7 @@ import {
   ORIENTATIONS,
 } from '../../core/geometry/grid';
 import { derivePlatformTopology } from '../../core/topology/analysis';
+import { sortLinesNatural, sortStationsNatural } from '../../core/utils/sort';
 import { useEditorStore } from '../../store/useEditorStore';
 
 export const RightInspector: React.FC = () => {
@@ -63,8 +64,8 @@ export const RightInspector: React.FC = () => {
   const updateProjectTitle = useEditorStore((s) => s.updateProjectTitle);
   const updateProjectSettings = useEditorStore((s) => s.updateProjectSettings);
 
-  const lines = Object.values(project.lines);
-  const stations = Object.values(project.stations);
+  const lines = sortLinesNatural(Object.values(project.lines));
+  const stations = sortStationsNatural(Object.values(project.stations));
   const lineNodes = Object.values(project.lineNodes);
 
   return (

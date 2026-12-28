@@ -17,6 +17,7 @@ import {
   buildUnifiedElevationRenderOrder,
   getStationGridBounds,
 } from '../../core/topology/analysis';
+import { sortLinesNatural } from '../../core/utils/sort';
 import { useEditorStore } from '../../store/useEditorStore';
 import { SubgraphSelection } from '../../core/macros/clipboard';
 import { CrossPlatformSvg, StandalonePlatformSvg } from './PlatformRenderer';
@@ -660,7 +661,10 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         ? 'crosshair'
         : 'default';
 
-  const linesList = Object.values(project.lines);
+  const linesList = useMemo(
+    () => sortLinesNatural(Object.values(project.lines)),
+    [project.lines],
+  );
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-white canvas-grid-cursor">

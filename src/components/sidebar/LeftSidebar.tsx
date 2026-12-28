@@ -1,19 +1,30 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Layers,
   Link2,
+  LocateFixed,
   Plus,
   Route,
+  Search,
   Trash2,
   Unlink,
+  X,
 } from 'lucide-react';
 import { LineTextColor, UNBOUND_ID } from '../../core/schema/types';
 import { useEditorStore } from '../../store/useEditorStore';
 import { METRO_COLOR_PRESETS } from '../../presets/palettes';
+import {
+  compareZhNatural,
+  sortLinesNatural,
+  sortStationsNatural,
+} from '../../core/utils/sort';
+import { getStationGridBounds } from '../../core/topology/analysis';
 
 export const LeftSidebar: React.FC = () => {
   const [tab, setTab] = useState<'lines' | 'hierarchy'>('lines');
+  const [lineQuery, setLineQuery] = useState('');
+  const [hierarchyQuery, setHierarchyQuery] = useState('');
   const [newName, setNewName] = useState('');
   const [newSubName, setNewSubName] = useState('');
   const [newColor, setNewColor] = useState('#15803d');
@@ -50,16 +61,104 @@ export const LeftSidebar: React.FC = () => {
   const removeLineNode = useEditorStore((s) => s.removeLineNode);
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const viewport = useEditorStore((s) => s.viewport);
+  const setViewport = useEditorStore((s) => s.setViewport);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
   const clearBindReport = useEditorStore((s) => s.clearBindReport);
 
-  const lines = Object.values(project.lines);
-  const stations = Object.values(project.stations);
+  const lines = useMemo(
+    () => sortLinesNatural(Object.values(project.lines)),
+    [project.lines],
+  );
+  const stations = useMemo(
+    () => sortStationsNatural(Object.values(project.stations)),
+    [project.stations],
+  );
   const lineNodes = Object.values(project.lineNodes);
   const platforms = Object.values(project.platforms);
 
-  const unboundPlatforms = platforms.filter((p) => p.lineNodeId === UNBOUND_ID);
-  const unboundLineNodes = lineNodes.filter((ln) => ln.stationId === UNBOUND_ID);
+  const normalizedLineQ = lineQuery.trim().toLowerCase();
+  const filteredLines = useMemo(() => {
+    if (!normalizedLineQ) return lines;
+    return lines.filter((ln) => {
+      const hay = [
+        ln.name,
+        ln.subName ?? '',
+        `#${ln.id}`,
+        `${ln.carCount}节`,
+        ln.meta?.trainTypeLabel ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(normalizedLineQ);
+    });
+  }, [lines, normalizedLineQ]);
+
+  const normalizedHierQ = hierarchyQuery.trim().toLowerCase();
+
+  const filteredStations = useMemo(() => {
+    if (!normalizedHierQ) return stations;
+    return stations.filter((st) => {
+      const stHay = [
+        st.name,
+        st.subName ?? '',
+        `#${st.id}`,
+        st.hubFrame?.title ?? '',
+        ...st.notes.map((n) => n.text),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (stHay.includes(normalizedHierQ)) return true;
+
+      const stLNs = lineNodes.filter((ln) => ln.stationId === st.id);
+      for (const ln of stLNs) {
+        const line = ln.lineId !== UNBOUND_ID ? project.lines[ln.lineId] : null;
+        const lnHay = `#${ln.id} ${line?.name ?? ''} ${line?.subName ?? ''}`.toLowerCase();
+        if (lnHay.includes(normalizedHierQ)) return true;
+
+        const lnPlats = platforms.filter((p) => p.lineNodeId === ln.id);
+        for (const p of lnPlats) {
+          const pHay = `#${p.id} ${p.x},${p.y} ${p.layerLabel ?? ''}`.toLowerCase();
+          if (pHay.includes(normalizedHierQ)) return true;
+        }
+      }
+      return false;
+    });
+  }, [stations, lineNodes, platforms, project.lines, normalizedHierQ]);
+
+  const unboundPlatforms = useMemo(() => {
+    const base = platforms.filter((p) => p.lineNodeId === UNBOUND_ID);
+    if (!normalizedHierQ) return base;
+    return base.filter((p) =>
+      `#${p.id} ${p.x},${p.y} ${p.layerLabel ?? ''} 游离`.toLowerCase().includes(normalizedHierQ),
+    );
+  }, [platforms, normalizedHierQ]);
+
+  const unboundLineNodes = useMemo(() => {
+    const base = lineNodes.filter((ln) => ln.stationId === UNBOUND_ID);
+    if (!normalizedHierQ) return base;
+    return base.filter((ln) => {
+      const line = ln.lineId !== UNBOUND_ID ? project.lines[ln.lineId] : null;
+      const lnHay = `#${ln.id} ${line?.name ?? ''} ${line?.subName ?? ''} 未归站`.toLowerCase();
+      if (lnHay.includes(normalizedHierQ)) return true;
+      return platforms
+        .filter((p) => p.lineNodeId === ln.id)
+        .some((p) =>
+          `#${p.id} ${p.x},${p.y} ${p.layerLabel ?? ''}`.toLowerCase().includes(normalizedHierQ),
+        );
+    });
+  }, [lineNodes, platforms, project.lines, normalizedHierQ]);
+
+  const focusGridPoint = (gx: number, gy: number) => {
+    const px = gx * project.settings.gridCellPx;
+    const py = gy * project.settings.gridCellPx;
+    const canvasW = Math.max(400, window.innerWidth - 592);
+    const canvasH = Math.max(300, window.innerHeight - 100);
+    setViewport({
+      panX: canvasW / 2 - px * viewport.zoom,
+      panY: canvasH / 2 - py * viewport.zoom,
+    });
+  };
 
   const handleAddLine = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,11 +342,11 @@ export const LeftSidebar: React.FC = () => {
               </div>
             )}
 
-            {/* Existing Lines List */}
+            {/* Existing Lines List (Natural Chinese Pinyin + Numeric Order + Search) */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="font-semibold text-slate-700">
-                  已注册线路 ({lines.length})
+                  已注册线路 ({normalizedLineQ ? `${filteredLines.length}/${lines.length}` : lines.length})
                 </span>
                 <button
                   onClick={() => runAutoBindLines()}
@@ -257,8 +356,32 @@ export const LeftSidebar: React.FC = () => {
                   一键按色绑定
                 </button>
               </div>
+              <div className="relative mb-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="搜索线路名 / 英文名 / 节数 / #ID"
+                  value={lineQuery}
+                  onChange={(e) => setLineQuery(e.target.value)}
+                  className="w-full pl-7 pr-6 py-1 rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-400 focus:outline-none text-xs"
+                />
+                {lineQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setLineQuery('')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
               <div className="space-y-1.5">
-                {lines.map((ln) => {
+                {filteredLines.length === 0 ? (
+                  <div className="text-center py-3 text-slate-400">
+                    无匹配的线路
+                  </div>
+                ) : (
+                filteredLines.map((ln) => {
                   const isActive = activeLineId === ln.id;
                   return (
                     <div
@@ -356,7 +479,8 @@ export const LeftSidebar: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
 
@@ -487,27 +611,85 @@ export const LeftSidebar: React.FC = () => {
             </form>
           </>
         ) : (
-          /* Hierarchy Tab: Station -> LineNode -> Platform + Unbound (0) items */
+          /* Hierarchy Tab: Station -> LineNode -> Platform + Unbound (0) items (Sorted + Searchable) */
           <div className="space-y-3">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="搜索站名 / 线路 / 层高 / #ID / 坐标"
+                value={hierarchyQuery}
+                onChange={(e) => setHierarchyQuery(e.target.value)}
+                className="w-full pl-7 pr-6 py-1.5 rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-400 focus:outline-none text-xs"
+              />
+              {hierarchyQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHierarchyQuery('')}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
             <div>
-              <div className="font-semibold text-slate-700 mb-1.5">
-                地铁站 ({stations.length})
+              <div className="font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                <span>
+                  地铁站 ({normalizedHierQ ? `${filteredStations.length}/${stations.length}` : stations.length})
+                </span>
+                <span className="text-[10px] font-normal text-slate-400">
+                  拼音+数字排序
+                </span>
               </div>
               <div className="space-y-1.5">
-                {stations.map((st) => {
-                  const stLNs = lineNodes.filter((ln) => ln.stationId === st.id);
+                {filteredStations.length === 0 ? (
+                  <div className="text-center py-3 text-slate-400">
+                    无匹配的地铁站
+                  </div>
+                ) : (
+                filteredStations.map((st) => {
+                  const stLNs = lineNodes
+                    .filter((ln) => ln.stationId === st.id)
+                    .sort((a, b) => {
+                      const nameA =
+                        a.lineId !== UNBOUND_ID
+                          ? (project.lines[a.lineId]?.name ?? '')
+                          : '\uffff';
+                      const nameB =
+                        b.lineId !== UNBOUND_ID
+                          ? (project.lines[b.lineId]?.name ?? '')
+                          : '\uffff';
+                      return compareZhNatural(nameA, nameB) || a.id - b.id;
+                    });
                   return (
                     <div
                       key={st.id}
                       className="rounded-lg border border-slate-200 p-2 bg-slate-50/50 space-y-1"
                     >
-                      <button
-                        onClick={() => setSelection({ kind: 'station', id: st.id })}
-                        className="w-full text-left font-semibold text-slate-800 hover:text-blue-600 cursor-pointer flex items-center justify-between"
-                      >
-                        <span className="truncate">{st.name}</span>
-                        <span className="text-[10px] text-slate-400">#{st.id}</span>
-                      </button>
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          onClick={() => setSelection({ kind: 'station', id: st.id })}
+                          className="min-w-0 flex-1 text-left font-semibold text-slate-800 hover:text-blue-600 cursor-pointer flex items-center justify-between gap-1"
+                        >
+                          <span className="truncate">{st.name}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            #{st.id}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelection({ kind: 'station', id: st.id });
+                            const bounds = getStationGridBounds(project, st.id);
+                            if (bounds) focusGridPoint(bounds.cx, bounds.cy);
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-blue-600 cursor-pointer shrink-0"
+                          title="在画布居中定位到此站"
+                        >
+                          <LocateFixed className="w-3 h-3" />
+                        </button>
+                      </div>
                       <div className="pl-2 space-y-1 border-l border-slate-200">
                         {stLNs.map((ln) => {
                           const line =
@@ -557,16 +739,31 @@ export const LeftSidebar: React.FC = () => {
                               </div>
                               <div className="pl-3 space-y-0.5">
                                 {lnPlats.map((p) => (
-                                  <button
+                                  <div
                                     key={p.id}
-                                    onClick={() =>
-                                      setSelection({ kind: 'platform', id: p.id })
-                                    }
-                                    className="block w-full text-left text-[11px] text-slate-500 hover:text-blue-600 cursor-pointer"
+                                    className="flex items-center justify-between gap-1"
                                   >
-                                    站台 #{p.id} ({p.x},{p.y})
-                                    {p.layerLabel ? ` [${p.layerLabel}]` : ''}
-                                  </button>
+                                    <button
+                                      onClick={() =>
+                                        setSelection({ kind: 'platform', id: p.id })
+                                      }
+                                      className="flex-1 text-left text-[11px] text-slate-500 hover:text-blue-600 cursor-pointer truncate"
+                                    >
+                                      站台 #{p.id} ({p.x},{p.y})
+                                      {p.layerLabel ? ` [${p.layerLabel}]` : ''}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelection({ kind: 'platform', id: p.id });
+                                        focusGridPoint(p.x, p.y);
+                                      }}
+                                      className="p-0.5 text-slate-300 hover:text-blue-600 cursor-pointer shrink-0"
+                                      title="定位到此站台"
+                                    >
+                                      <LocateFixed className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
                                 ))}
                               </div>
                             </div>
@@ -575,7 +772,8 @@ export const LeftSidebar: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
 

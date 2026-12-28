@@ -35,6 +35,7 @@ import {
   selectSubgraphInGridRect,
 } from '../src/core/macros/clipboard';
 import { createDemoProject } from '../src/presets/demoProject';
+import { compareZhNatural } from '../src/core/utils/sort';
 
 describe('Core integer-grid platform & track model', () => {
   it('supports odd car counts (e.g. 7-car platforms) with strictly integer center & outer-snapped integer ports', () => {
@@ -559,5 +560,19 @@ describe('Core integer-grid platform & track model', () => {
       expect(Number.isInteger(node.x)).toBe(true);
       expect(Number.isInteger(node.y)).toBe(true);
     }
+  });
+
+  it('sorts Chinese line and station names by OS-standard Pinyin + natural numeric order', () => {
+    const lineNames = ['10号线', '2号线', '18号线', '1号线'];
+    const sortedLines = [...lineNames].sort(compareZhNatural);
+    expect(sortedLines).toEqual(['1号线', '2号线', '10号线', '18号线']);
+
+    const stationNames = ['体育西', '公园前', '农讲所', '区庄', '宝体'];
+    const sortedStations = [...stationNames].sort(compareZhNatural);
+    // Pinyin order: baoti < gongyuanqian < nongjiangsuo < ... < tiyuxi
+    expect(sortedStations[0]).toBe('宝体');
+    expect(sortedStations[1]).toBe('公园前');
+    expect(sortedStations[2]).toBe('农讲所');
+    expect(sortedStations[sortedStations.length - 1]).toBe('体育西');
   });
 });

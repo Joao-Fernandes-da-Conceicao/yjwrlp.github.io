@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calculator,
   Layers,
   Link2,
   LocateFixed,
@@ -22,9 +23,11 @@ import {
   sortStationsNatural,
 } from '../../core/utils/sort';
 import { getStationGridBounds } from '../../core/topology/analysis';
+import { LineLengthCalcModal } from '../dialogs/LineLengthCalcModal';
 
 export const LeftSidebar: React.FC = () => {
   const [tab, setTab] = useState<'lines' | 'hierarchy'>('lines');
+  const [calcOpen, setCalcOpen] = useState(false);
   const [lineQuery, setLineQuery] = useState('');
   const [hierarchyQuery, setHierarchyQuery] = useState('');
   const [newName, setNewName] = useState('');
@@ -372,17 +375,28 @@ export const LeftSidebar: React.FC = () => {
 
             {/* Existing Lines List (Natural Chinese Pinyin + Numeric Order + Search) */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between mb-1.5 gap-1">
                 <span className="font-semibold text-slate-700">
                   已注册线路 ({normalizedLineQ ? `${filteredLines.length}/${lines.length}` : lines.length})
                 </span>
-                <button
-                  onClick={() => runAutoBindLines()}
-                  className="flex items-center gap-1 text-[11px] text-emerald-700 hover:underline cursor-pointer"
-                >
-                  <Link2 className="w-3 h-3" />
-                  一键按色绑定
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCalcOpen(true)}
+                    className="flex items-center gap-0.5 text-[11px] text-blue-600 hover:underline cursor-pointer"
+                    title="辅助计算各线路绑定数字的总长度（米）"
+                  >
+                    <Calculator className="w-3 h-3" />
+                    <span>里程计算</span>
+                  </button>
+                  <button
+                    onClick={() => runAutoBindLines()}
+                    className="flex items-center gap-0.5 text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>按色绑线</span>
+                  </button>
+                </div>
               </div>
               <div className="relative mb-2">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -930,6 +944,11 @@ export const LeftSidebar: React.FC = () => {
           </div>
         )}
       </div>
+      <LineLengthCalcModal
+        open={calcOpen}
+        onClose={() => setCalcOpen(false)}
+        onLocatePoint={focusGridPoint}
+      />
     </aside>
   );
 };

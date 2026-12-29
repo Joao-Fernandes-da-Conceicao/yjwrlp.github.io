@@ -669,3 +669,90 @@ export function getStationGridBounds(
     cy: (minY + maxY) / 2,
   };
 }
+
+export interface ParsedDistanceItem {
+  annotationId: EntityId;
+  text: string;
+  meters: number;
+  x: number;
+  y: number;
+}
+
+export interface LineDistanceSummary {
+  lineId: EntityId;
+  /** Sum of all numeric annotations bound to this line (meters) */
+  totalMeters: number;
+  /** Number of numeric annotations included in the sum */
+  count: number;
+  items: ParsedDistanceItem[];
+  /** Number of `distance` annotations bound to this line whose text could not be parsed as a number */
+  invalidCount: number;
+}
+
+/**
+ * Parse a numeric annotation string into meters (supports integers/decimals,
+ * optional thousands commas, and optional trailing 'm' / 'M' / '米').
+ * Returns null if the text is not a valid standalone number.
+ */
+export function parseDistanceMeters(text: string): number | null {
+  const cleaned = text
+    .trim()
+    .replace(/,/g, '')
+    .replace(/\s*(?:m|M|米)\s*$/u, '');
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  const val = Number(cleaned);
+  return Number.isFinite(val) ? val : null;
+}
+
+/**
+ * Auxiliary on-demand calculation (never stored on LineEntity):
+ * Sums all numeric canvas annotations bound to each registered line (`lineId > 0`).
+ */
+export function computeAllLineDistanceSummaries(project: RailLineProject): {
+  byLineId: Record<EntityId, LineDistanceSummary>;
+  unboundDistanceCount: number;
+} {
+  const byLineId: Record<EntityId, LineDistanceSummary> = {};
+  for (const line of Object.values(project.lines)) {
+    byLineId[line.id] = {
+      lineId: line.id,
+      totalMeters: 0,
+      count: 0,
+      items: [],
+      invalidCount: 0,
+    };
+  }
+
+  let unboundDistanceCount = 0;
+
+  for (const ann of Object.values(project.annotations)) {
+    const parsed = parseDistanceMeters(ann.text);
+    if (ann.lineId === UNBOUND_ID || !byLineId[ann.lineId]) {
+      if (ann.kind === 'distance' && parsed !== null) {
+        unboundDistanceCount += 1;
+      }
+      continue;
+    }
+
+    const summary = byLineId[ann.lineId];
+    if (parsed !== null) {
+      summary.items.push({
+        annotationId: ann.id,
+        text: ann.text.trim(),
+        meters: parsed,
+        x: ann.x,
+        y: ann.y,
+      });
+      summary.count += 1;
+      summary.totalMeters += parsed;
+    } else if (ann.kind === 'distance') {
+      summary.invalidCount += 1;
+    }
+  }
+
+  for (const summary of Object.values(byLineId)) {
+    summary.totalMeters = Math.round(summary.totalMeters * 1000) / 1000;
+  }
+
+  return { byLineId, unboundDistanceCount };
+}

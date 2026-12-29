@@ -22,8 +22,10 @@ import {
 import {
   autoBindLinesByColorAndConnectivity,
   buildUnifiedElevationRenderOrder,
+  computeAllLineDistanceSummaries,
   derivePlatformTopology,
   extractTrackChains,
+  parseDistanceMeters,
 } from '../src/core/topology/analysis';
 import {
   appendAdjacentPlatform,
@@ -994,5 +996,61 @@ describe('Core integer-grid platform & track model', () => {
     const pastedPlat = project.platforms[pasted.platformIds[0]];
     expect(pastedPlat.x).toBe(100);
     expect(pastedPlat.y).toBe(80);
+  });
+
+  it('computes auxiliary line total length in meters by summing bound numeric annotations without mutating lines', () => {
+    expect(parseDistanceMeters('1185')).toBe(1185);
+    expect(parseDistanceMeters('1,420.5m')).toBe(1420.5);
+    expect(parseDistanceMeters('850米')).toBe(850);
+    expect(parseDistanceMeters('高架段')).toBeNull();
+
+    const project = createEmptyProject();
+    const line1 = allocId(project);
+    project.lines[line1] = {
+      id: line1,
+      name: '1号线',
+      color: '#e5a100',
+      textColor: 'black',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+    const line2 = allocId(project);
+    project.lines[line2] = {
+      id: line2,
+      name: '2号线',
+      color: '#1d6fd6',
+      textColor: 'white',
+      carCount: 6,
+      defaultStyle: 'solid',
+    };
+
+    const addAnn = (kind: 'distance' | 'text', text: string, lineId: number) => {
+      const id = allocId(project);
+      project.annotations[id] = {
+        id,
+        kind,
+        text,
+        x: 0,
+        y: 0,
+        angle: 0,
+        lineId,
+        color: '#475569',
+      };
+    };
+
+    addAnn('distance', '1185', line1);
+    addAnn('distance', '1420', line1);
+    addAnn('distance', '995.5米', line1);
+    addAnn('distance', '待定', line1); // non-numeric -> ignored & tracked in invalidCount
+    addAnn('distance', '2100', line2);
+    addAnn('distance', '1500', UNBOUND_ID); // unbound -> tracked in unboundDistanceCount
+
+    const res = computeAllLineDistanceSummaries(project);
+    expect(res.byLineId[line1].totalMeters).toBe(3600.5);
+    expect(res.byLineId[line1].count).toBe(3);
+    expect(res.byLineId[line1].invalidCount).toBe(1);
+    expect(res.byLineId[line2].totalMeters).toBe(2100);
+    expect(res.byLineId[line2].count).toBe(1);
+    expect(res.unboundDistanceCount).toBe(1);
   });
 });

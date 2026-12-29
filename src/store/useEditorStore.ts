@@ -68,6 +68,7 @@ import {
   ClipboardSnapshot,
   deleteSubgraph,
   extractClipboardSnapshot,
+  getClipboardSnapshotCenter,
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
@@ -187,6 +188,7 @@ interface EditorStore {
   // Clipboard for range copy/paste
   clipboard: ClipboardSnapshot | null;
   pasteCount: number;
+  lastPasteCenterKey: string | null;
 
   // Local persistence & multi-slot save system
   activeSlotId: string;
@@ -606,6 +608,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
 
     clipboard: null,
     pasteCount: 0,
+    lastPasteCenterKey: null,
 
     setTool: (tool) => set({ tool }),
     setStationPreset: (stationPreset) => set({ stationPreset, tool: 'place_station' }),
@@ -1511,7 +1514,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       set({
         clipboard: snap,
         pasteCount: 0,
-        toastMessage: `已复制 ${snap.platforms.length} 个站台、${snap.trackEdges.length} 段轨道（按 Ctrl+V 粘贴）`,
+        lastPasteCenterKey: null,
+        toastMessage: `已复制 ${snap.platforms.length} 个站台、${snap.trackEdges.length} 段轨道（按 Ctrl+V 粘贴到当前视野中央）`,
       });
     },
 
@@ -1521,14 +1525,61 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         set({ toastMessage: '剪贴板为空，请先按 Ctrl+C 复制选区' });
         return;
       }
-      const step = s.pasteCount + 1;
-      const offset = step * 4;
-      let pasted: SubgraphSelection = { platformIds: [], nodeIds: [], edgeIds: [] };
+
+      // Compute visible canvas center in world grid coordinates
+      let canvasW = 900;
+      let canvasH = 600;
+      if (typeof document !== 'undefined') {
+        const svgEl = document.querySelector('svg[data-rail-canvas="true"]');
+        if (svgEl) {
+          const rect = svgEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            canvasW = rect.width;
+            canvasH = rect.height;
+          }
+        } else if (typeof window !== 'undefined') {
+          const deductedW =
+            (s.leftSidebarPinned ? 288 : 0) + (s.rightSidebarPinned ? 304 : 0);
+          canvasW = Math.max(400, window.innerWidth - deductedW);
+          canvasH = Math.max(300, window.innerHeight - 100);
+        }
+      }
+
+      const cellPx = s.project.settings.gridCellPx || 18;
+      const vpCenterGridX =
+        (canvasW / 2 - s.viewport.panX) / s.viewport.zoom / cellPx;
+      const vpCenterGridY =
+        (canvasH / 2 - s.viewport.panY) / s.viewport.zoom / cellPx;
+      const centerKey = `${snapInt(vpCenterGridX)},${snapInt(vpCenterGridY)}`;
+
+      const isRepeatAtSameView = s.lastPasteCenterKey === centerKey;
+      const nextStep = isRepeatAtSameView ? s.pasteCount + 1 : 0;
+
+      const snapCenter = getClipboardSnapshotCenter(s.clipboard);
+      let dx = snapCenter ? snapInt(vpCenterGridX - snapCenter.x) : 0;
+      let dy = snapCenter ? snapInt(vpCenterGridY - snapCenter.y) : 0;
+
+      if (nextStep > 0) {
+        dx += nextStep * 2;
+        dy += nextStep * 2;
+      } else if (dx === 0 && dy === 0) {
+        // Original is already dead-center in viewport: nudge slightly so the pasted copy is visibly distinct
+        dx = 2;
+        dy = 2;
+      }
+
+      let pasted: SubgraphSelection = {
+        platformIds: [],
+        nodeIds: [],
+        edgeIds: [],
+        annotationIds: [],
+      };
       mutateWithHistory(set, (draft) => {
-        pasted = pasteClipboardSnapshot(draft, s.clipboard!, offset, offset);
+        pasted = pasteClipboardSnapshot(draft, s.clipboard!, dx, dy);
       });
       set({
-        pasteCount: step,
+        pasteCount: nextStep,
+        lastPasteCenterKey: centerKey,
         selection: {
           kind: 'marquee',
           platformIds: pasted.platformIds,
@@ -1536,7 +1587,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           edgeIds: pasted.edgeIds,
           annotationIds: pasted.annotationIds ?? [],
         },
-        toastMessage: `已粘贴 ${pasted.platformIds.length} 个站台、${pasted.edgeIds.length} 段轨道（可直接拖动微调位置）`,
+        toastMessage: `已粘贴至当前视野中央（${pasted.platformIds.length} 个站台 / ${pasted.edgeIds.length} 段轨道）`,
       });
     },
 

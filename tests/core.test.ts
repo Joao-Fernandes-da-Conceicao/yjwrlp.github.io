@@ -41,6 +41,7 @@ import {
 } from '../src/core/macros/templates';
 import {
   extractClipboardSnapshot,
+  getClipboardSnapshotCenter,
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
@@ -964,5 +965,34 @@ describe('Core integer-grid platform & track model', () => {
     expect(unboundB.stationId).toBe(stId);
     expect(unboundB.reusedLineNodeIds).toEqual([]);
     expect(unboundA.lineNodeIds[0]).not.toBe(unboundB.lineNodeIds[0]);
+  });
+
+  it('computes clipboard snapshot bounding center accurately for viewport-centered paste', () => {
+    const project = createEmptyProject();
+    const st = placeStationTemplate(project, {
+      preset: 'island',
+      x: 10,
+      y: 20,
+      carCount: 6,
+    });
+    const snap = extractClipboardSnapshot(project, {
+      platformIds: st.platformIds,
+      nodeIds: [],
+      edgeIds: [],
+    });
+    expect(snap).not.toBeNull();
+    const center = getClipboardSnapshotCenter(snap!);
+    expect(center).toEqual({ x: 10, y: 20 });
+
+    // Paste centered at viewport center (100, 80) -> offset = (+90, +60)
+    const pasted = pasteClipboardSnapshot(
+      project,
+      snap!,
+      Math.round(100 - center!.x),
+      Math.round(80 - center!.y),
+    );
+    const pastedPlat = project.platforms[pasted.platformIds[0]];
+    expect(pastedPlat.x).toBe(100);
+    expect(pastedPlat.y).toBe(80);
   });
 });

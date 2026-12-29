@@ -719,6 +719,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     <div className="relative flex-1 h-full overflow-hidden bg-white canvas-grid-cursor">
       <svg
         ref={svgRef}
+        data-rail-canvas="true"
         className="w-full h-full block"
         style={{ cursor: cursorStyle }}
         onPointerDown={handleCanvasPointerDown}

@@ -11,7 +11,7 @@ import {
   TrackNode,
   UNBOUND_ID,
 } from '../schema/types';
-import { snapInt, syncAllPlatformPorts } from '../geometry/grid';
+import { GridVec, snapInt, syncAllPlatformPorts } from '../geometry/grid';
 import { syncTrackNodeKinds } from '../topology/analysis';
 import { deletePlatform, deleteTrackEdge } from './templates';
 
@@ -279,6 +279,41 @@ export function extractClipboardSnapshot(
   };
 
   return JSON.parse(JSON.stringify(snapshot)) as ClipboardSnapshot;
+}
+
+/** Compute the bounding-box center (in grid coordinates) of a ClipboardSnapshot */
+export function getClipboardSnapshotCenter(
+  snapshot: ClipboardSnapshot,
+): GridVec | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const p of snapshot.platforms) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  for (const n of snapshot.trackNodes) {
+    minX = Math.min(minX, n.x);
+    maxX = Math.max(maxX, n.x);
+    minY = Math.min(minY, n.y);
+    maxY = Math.max(maxY, n.y);
+  }
+  for (const a of snapshot.annotations ?? []) {
+    minX = Math.min(minX, a.x);
+    maxX = Math.max(maxX, a.x);
+    minY = Math.min(minY, a.y);
+    maxY = Math.max(maxY, a.y);
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  return {
+    x: (minX + maxX) / 2,
+    y: (minY + maxY) / 2,
+  };
 }
 
 /**

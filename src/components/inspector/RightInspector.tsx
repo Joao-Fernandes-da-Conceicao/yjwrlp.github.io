@@ -356,7 +356,11 @@ export const RightInspector: React.FC = () => {
                 <li>Shift + 点击多个站台后可一键组合为地铁站</li>
                 <li>双击任意一段轨道可选中整条连续轨道链 (TrackChain)</li>
                 <li>选中地上/地下括号按 <kbd className="px-1 bg-white border rounded">F</kbd> 一键翻转方向</li>
-                <li>按住 <kbd className="px-1 bg-white border rounded">空格</kbd> 或鼠标中键拖动画布，滚轮缩放</li>
+                <li>
+                  滚轮上下平移 · <kbd className="px-1 bg-white border rounded">Shift</kbd>+滚轮左右平移 ·{' '}
+                  <kbd className="px-1 bg-white border rounded">Ctrl</kbd>+滚轮缩放 · 按住{' '}
+                  <kbd className="px-1 bg-white border rounded">空格</kbd> 或鼠标中键拖动画布
+                </li>
               </ul>
             </div>
           </div>

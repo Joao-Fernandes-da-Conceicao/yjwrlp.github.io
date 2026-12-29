@@ -268,24 +268,52 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
 
-  // Use native non-passive wheel listener to prevent browser scroll without console warnings
+  // PDF-reader-style wheel navigation (non-passive so browser page scroll/zoom is prevented cleanly):
+  // - Wheel: pan vertically (plus native horizontal deltaX if present)
+  // - Shift + Wheel: pan horizontally (handles browsers that swap deltaY -> deltaX when Shift is held)
+  // - Ctrl/Cmd + Wheel (and trackpad pinch): zoom around cursor
   React.useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const rect = svg.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
       const vp = viewportRef.current;
-      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      const nextZoom = Math.max(0.04, Math.min(4, vp.zoom * factor));
-      const ratio = nextZoom / vp.zoom;
-      setViewport({
-        zoom: nextZoom,
-        panX: mx - (mx - vp.panX) * ratio,
-        panY: my - (my - vp.panY) * ratio,
-      });
+
+      // Normalize deltaMode (0 = px, 1 = line, 2 = page)
+      const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+
+      if (e.ctrlKey || e.metaKey) {
+        if (dy === 0) return;
+        const rect = svg.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const factor = dy < 0 ? 1.12 : 1 / 1.12;
+        const nextZoom = Math.max(0.04, Math.min(4, vp.zoom * factor));
+        const ratio = nextZoom / vp.zoom;
+        setViewport({
+          zoom: nextZoom,
+          panX: mx - (mx - vp.panX) * ratio,
+          panY: my - (my - vp.panY) * ratio,
+        });
+        return;
+      }
+
+      if (e.shiftKey) {
+        const horizDelta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+        if (horizDelta !== 0) {
+          setViewport({ panX: vp.panX - horizDelta });
+        }
+        return;
+      }
+
+      if (dx !== 0 || dy !== 0) {
+        setViewport({
+          panX: vp.panX - dx,
+          panY: vp.panY - dy,
+        });
+      }
     };
     svg.addEventListener('wheel', onNativeWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onNativeWheel);

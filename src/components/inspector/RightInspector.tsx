@@ -28,6 +28,9 @@ import {
 import {
   BUFFER_ORIENTATIONS,
   findCrossPlatformPairForPlatform,
+  getPlatformEffectiveCarCount,
+  getPlatformEffectiveColor,
+  getPlatformLine,
   inferArrowAngle,
   inferBufferAngle,
   ORIENTATIONS,
@@ -824,37 +827,74 @@ export const RightInspector: React.FC = () => {
 
               <div className="space-y-1.5 pt-2 border-t border-slate-200">
                 <div className="text-slate-500 font-medium">分别编辑两个半台</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {pA && (
-                    <button
-                      onClick={() =>
-                        setSelection({ kind: 'platform', id: pA.id })
-                      }
-                      className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-left cursor-pointer"
-                    >
-                      <div className="font-semibold text-slate-700">
-                        半台 A #{pA.id}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        点击编辑色/节/编号
-                      </div>
-                    </button>
-                  )}
-                  {pB && (
-                    <button
-                      onClick={() =>
-                        setSelection({ kind: 'platform', id: pB.id })
-                      }
-                      className="py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-left cursor-pointer"
-                    >
-                      <div className="font-semibold text-slate-700">
-                        半台 B #{pB.id}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        点击编辑色/节/编号
-                      </div>
-                    </button>
-                  )}
+                <div className="space-y-1.5">
+                  {(
+                    [
+                      { label: '半台 A', plat: pA, preferredSlot: 'slotA' as const },
+                      { label: '半台 B', plat: pB, preferredSlot: 'slotB' as const },
+                    ]
+                  ).map(({ label, plat, preferredSlot }) => {
+                    if (!plat) return null;
+                    const boundLine = getPlatformLine(project, plat);
+                    const effColor = getPlatformEffectiveColor(project, plat);
+                    const effCars = getPlatformEffectiveCarCount(project, plat);
+                    const activeSlot =
+                      plat[preferredSlot].trackEdgeId !== UNBOUND_ID
+                        ? plat[preferredSlot]
+                        : plat.slotA.trackEdgeId !== UNBOUND_ID
+                          ? plat.slotA
+                          : plat.slotB;
+                    const isClosed =
+                      activeSlot.boardingMode === 'closed' ||
+                      activeSlot.platformNo?.trim().toUpperCase() === 'X';
+                    const rawNo = activeSlot.platformNo?.trim() ?? '';
+                    const platNoLabel = isClosed
+                      ? '停用 (X)'
+                      : rawNo
+                        ? /^\d+[A-Za-z]?$/.test(rawNo)
+                          ? `${rawNo} 站台`
+                          : rawNo
+                        : activeSlot.direction === 'backward'
+                          ? '← 箭头'
+                          : activeSlot.direction === 'both'
+                            ? '↔ 箭头'
+                            : '→ 箭头';
+
+                    return (
+                      <button
+                        key={plat.id}
+                        type="button"
+                        onClick={() =>
+                          setSelection({ kind: 'platform', id: plat.id })
+                        }
+                        className="w-full py-2 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-blue-300 text-left cursor-pointer transition-colors space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border border-black/10"
+                              style={{ backgroundColor: effColor }}
+                            />
+                            <span className="font-semibold text-slate-800 shrink-0">
+                              {label}
+                            </span>
+                            <span className="text-slate-600 font-medium truncate">
+                              {boundLine ? boundLine.name : '未绑线'}
+                            </span>
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200/80 text-[10px] font-semibold shrink-0">
+                            {platNoLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>
+                            #{plat.id} · {effCars}节
+                          </span>
+                          <span>点击编辑色/节/编号 →</span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

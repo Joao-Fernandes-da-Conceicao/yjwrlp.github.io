@@ -72,13 +72,14 @@ export function buildCleanSvgMarkup(
   clone.setAttribute('width', `${Math.ceil(width)}`);
   clone.setAttribute('height', `${Math.ceil(height)}`);
 
-  // Inject crisp white background rect
+  // Inject crisp theme-matched background rect (light #ffffff or dark #0f172a)
+  const canvasBg = svgElement.getAttribute('data-canvas-bg') || '#ffffff';
   const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
   bg.setAttribute('x', `${minX}`);
   bg.setAttribute('y', `${minY}`);
   bg.setAttribute('width', `${width}`);
   bg.setAttribute('height', `${height}`);
-  bg.setAttribute('fill', '#ffffff');
+  bg.setAttribute('fill', canvasBg);
   clone.insertBefore(bg, clone.firstChild);
 
   // Embed editable project save inside standard SVG <metadata> so the SVG can be dragged back to re-edit!

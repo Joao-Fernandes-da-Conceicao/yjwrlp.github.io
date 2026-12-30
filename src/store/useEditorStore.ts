@@ -119,6 +119,8 @@ export type SelectionTarget =
       annotationIds: EntityId[];
     };
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface ViewportState {
   panX: number;
   panY: number;
@@ -180,6 +182,8 @@ interface EditorStore {
   showDistances: boolean;
   leftSidebarPinned: boolean;
   rightSidebarPinned: boolean;
+  themeMode: ThemeMode;
+  resolvedTheme: 'light' | 'dark';
   cursorGrid: GridVec | null;
 
   lastBindReport: AutoBindReport | null;
@@ -236,6 +240,9 @@ interface EditorStore {
   toggleLegend: () => void;
   toggleLeftSidebarPinned: () => void;
   toggleRightSidebarPinned: () => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  cycleThemeMode: () => void;
+  setSystemPrefersDark: (isDark: boolean) => void;
   setCursorGrid: (g: GridVec | null) => void;
   showToast: (msg: string | null) => void;
   clearBindReport: () => void;
@@ -499,34 +506,55 @@ function mutateWithHistory(
 
 const UI_PREFS_KEY = 'yjw_rlp_ui_prefs_v1';
 
-function readUiPrefs(): {
+interface UiPrefs {
   leftSidebarPinned: boolean;
   rightSidebarPinned: boolean;
-} {
+  themeMode: ThemeMode;
+}
+
+function getSystemPrefersDark(): boolean {
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+  } catch {
+    // ignore in non-browser test envs
+  }
+  return false;
+}
+
+function resolveTheme(mode: ThemeMode, systemDark: boolean): 'light' | 'dark' {
+  if (mode === 'dark') return 'dark';
+  if (mode === 'light') return 'light';
+  return systemDark ? 'dark' : 'light';
+}
+
+function readUiPrefs(): UiPrefs {
   try {
     if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
       const raw = globalThis.localStorage.getItem(UI_PREFS_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<{
-          leftSidebarPinned: boolean;
-          rightSidebarPinned: boolean;
-        }>;
+        const parsed = JSON.parse(raw) as Partial<UiPrefs>;
+        const mode: ThemeMode =
+          parsed.themeMode === 'light' ||
+          parsed.themeMode === 'dark' ||
+          parsed.themeMode === 'system'
+            ? parsed.themeMode
+            : 'system';
         return {
           leftSidebarPinned: parsed.leftSidebarPinned ?? true,
           rightSidebarPinned: parsed.rightSidebarPinned ?? true,
+          themeMode: mode,
         };
       }
     }
   } catch {
     // ignore storage errors
   }
-  return { leftSidebarPinned: true, rightSidebarPinned: true };
+  return { leftSidebarPinned: true, rightSidebarPinned: true, themeMode: 'system' };
 }
 
-function writeUiPrefs(prefs: {
-  leftSidebarPinned: boolean;
-  rightSidebarPinned: boolean;
-}) {
+function writeUiPrefs(prefs: UiPrefs) {
   try {
     if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
       globalThis.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(prefs));
@@ -539,6 +567,7 @@ function writeUiPrefs(prefs: {
 export const useEditorStore = create<EditorStore>((set, get) => {
   const initial = loadInitialWorkspaceFromStorage();
   const uiPrefs = readUiPrefs();
+  const initialSystemDark = getSystemPrefersDark();
   const demo = initial.project;
   const lineKeys = Object.keys(demo.lines);
   const firstLineId = Number(lineKeys[0] ?? UNBOUND_ID);
@@ -601,6 +630,8 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     showDistances: true,
     leftSidebarPinned: uiPrefs.leftSidebarPinned,
     rightSidebarPinned: uiPrefs.rightSidebarPinned,
+    themeMode: uiPrefs.themeMode,
+    resolvedTheme: resolveTheme(uiPrefs.themeMode, initialSystemDark),
     cursorGrid: null,
 
     lastBindReport: null,
@@ -786,6 +817,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         writeUiPrefs({
           leftSidebarPinned: next,
           rightSidebarPinned: s.rightSidebarPinned,
+          themeMode: s.themeMode,
         });
         return {
           leftSidebarPinned: next,
@@ -798,12 +830,44 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         writeUiPrefs({
           leftSidebarPinned: s.leftSidebarPinned,
           rightSidebarPinned: next,
+          themeMode: s.themeMode,
         });
         return {
           rightSidebarPinned: next,
           toastMessage: next ? '右栏属性面板已固定常显' : '右栏属性面板已切换为自动隐藏（鼠标移至右边缘展开）',
         };
       }),
+    setThemeMode: (mode) =>
+      set((s) => {
+        const sysDark = getSystemPrefersDark();
+        const resolved = resolveTheme(mode, sysDark);
+        writeUiPrefs({
+          leftSidebarPinned: s.leftSidebarPinned,
+          rightSidebarPinned: s.rightSidebarPinned,
+          themeMode: mode,
+        });
+        const label =
+          mode === 'system'
+            ? `跟随系统（当前${resolved === 'dark' ? '深色' : '浅色'}）`
+            : mode === 'dark'
+              ? '深色模式'
+              : '浅色模式';
+        return {
+          themeMode: mode,
+          resolvedTheme: resolved,
+          toastMessage: `外观主题已切换：${label}`,
+        };
+      }),
+    cycleThemeMode: () => {
+      const order: ThemeMode[] = ['system', 'light', 'dark'];
+      const curr = get().themeMode;
+      const next = order[(order.indexOf(curr) + 1) % order.length];
+      get().setThemeMode(next);
+    },
+    setSystemPrefersDark: (isDark) =>
+      set((s) => ({
+        resolvedTheme: resolveTheme(s.themeMode, isDark),
+      })),
     setCursorGrid: (cursorGrid) => set({ cursorGrid }),
     showToast: (toastMessage) => set({ toastMessage }),
     clearBindReport: () => set({ lastBindReport: null }),

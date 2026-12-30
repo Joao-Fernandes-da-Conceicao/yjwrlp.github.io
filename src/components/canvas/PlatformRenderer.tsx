@@ -46,9 +46,10 @@ function getOpacityValues(platform: PlatformEntity): {
 function resolveSlotTextFill(
   platform: PlatformEntity,
   textColor: 'white' | 'black',
+  isDark = false,
 ): string {
-  // On hollow transparent platforms (no colored fill behind text), force black for legibility
-  if (platform.opacityMode === 'transparent') return '#000000';
+  // On hollow transparent platforms (no colored fill behind text), contrast against canvas background
+  if (platform.opacityMode === 'transparent') return isDark ? '#f8fafc' : '#000000';
   return textColor === 'black' ? '#000000' : '#ffffff';
 }
 
@@ -122,11 +123,13 @@ interface StandalonePlatformProps {
   project: RailLineProject;
   platform: PlatformEntity;
   isSelected: boolean;
+  isDark?: boolean;
   onPointerDown: (e: React.PointerEvent, platformId: EntityId) => void;
 }
 
 export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.memo(
-  ({ project, platform, isSelected, onPointerDown }) => {
+  ({ project, platform, isSelected, isDark = false, onPointerDown }) => {
+    const canvasBg = isDark ? '#0f172a' : '#ffffff';
     const { gridCellPx, platformFontSize } = project.settings;
     const { stepScale } = getOrientationVectors(platform.angle);
     const topo = derivePlatformTopology(project, platform);
@@ -135,6 +138,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
     const textFill = resolveSlotTextFill(
       platform,
       getPlatformEffectiveTextColor(project, platform),
+      isDark,
     );
     const op = getOpacityValues(platform);
 
@@ -165,7 +169,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
         onPointerDown={(e) => onPointerDown(e, platform.id)}
         style={{ cursor: 'move' }}
       >
-        {/* Solid opaque white backing ONLY for solid mode so lower overlapping items stay crisp */}
+        {/* Solid opaque canvas backing ONLY for solid mode so lower overlapping items stay crisp */}
         {platform.opacityMode === 'solid' && !showSeparated && (
           <rect
             x={startPx}
@@ -173,7 +177,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
             width={lenPx}
             height={thickPx}
             rx={rx}
-            fill="#ffffff"
+            fill={canvasBg}
           />
         )}
 
@@ -192,7 +196,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
                       y={-halfH + stripH - 0.5}
                       width={passW}
                       height={thickPx - stripH * 2 + 1}
-                      fill="#ffffff"
+                      fill={canvasBg}
                     />
                   )}
                   <rect
@@ -217,7 +221,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
                 width={lenPx}
                 height={stripH}
                 rx={2.5}
-                fill="#ffffff"
+                fill={canvasBg}
               />
             )}
             <rect
@@ -241,7 +245,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
                 width={lenPx}
                 height={stripH}
                 rx={2.5}
-                fill="#ffffff"
+                fill={canvasBg}
               />
             )}
             <rect
@@ -340,7 +344,7 @@ export const StandalonePlatformSvg: React.FC<StandalonePlatformProps> = React.me
                 width={bw}
                 height={bh}
                 rx={3}
-                fill="#ffffff"
+                fill={canvasBg}
                 fillOpacity={0.92}
                 stroke={color}
                 strokeWidth={0.9}
@@ -386,6 +390,7 @@ interface CrossPlatformSvgProps {
   pair: CrossPlatformPair;
   isSelected: boolean;
   selectedPlatformId: EntityId | null;
+  isDark?: boolean;
   onPointerDownPair: (e: React.PointerEvent, pairId: EntityId, platformId: EntityId) => void;
 }
 
@@ -394,11 +399,12 @@ interface CrossPlatformSvgProps {
  * multi-color cross-platform island", with optional isSeparated cross-passages).
  */
 export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
-  ({ project, pair, isSelected, selectedPlatformId, onPointerDownPair }) => {
+  ({ project, pair, isSelected, selectedPlatformId, isDark = false, onPointerDownPair }) => {
     const pA = project.platforms[pair.platformAId];
     const pB = project.platforms[pair.platformBId];
     if (!pA || !pB) return null;
 
+    const canvasBg = isDark ? '#0f172a' : '#ffffff';
     const { gridCellPx, platformFontSize } = project.settings;
     const slotFontSize = Math.max(8, (platformFontSize ?? 13) * 0.92);
     const badgeFontSize = Math.max(9, Math.round((platformFontSize ?? 13) * 0.78));
@@ -415,10 +421,12 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
     const textFillA = resolveSlotTextFill(
       pA,
       getPlatformEffectiveTextColor(project, pA),
+      isDark,
     );
     const textFillB = resolveSlotTextFill(
       pB,
       getPlatformEffectiveTextColor(project, pB),
+      isDark,
     );
     const opA = getOpacityValues(pA);
     const opB = getOpacityValues(pB);
@@ -498,7 +506,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
               width={endAPx - startAPx}
               height={stripH}
               rx={isSep ? 2.5 : 2}
-              fill="#ffffff"
+              fill={canvasBg}
             />
           )}
           <rect
@@ -535,7 +543,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
               width={endBPx - startBPx}
               height={stripH}
               rx={isSep ? 2.5 : 2}
-              fill="#ffffff"
+              fill={canvasBg}
             />
           )}
           <rect
@@ -595,9 +603,9 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
                 width={bw}
                 height={bh}
                 rx={3}
-                fill="#ffffff"
+                fill={canvasBg}
                 fillOpacity={0.92}
-                stroke="#475569"
+                stroke={isDark ? '#94a3b8' : '#475569'}
                 strokeWidth={0.9}
               />
               <text
@@ -607,7 +615,7 @@ export const CrossPlatformSvg: React.FC<CrossPlatformSvgProps> = React.memo(
                 dominantBaseline="central"
                 fontSize={badgeFontSize}
                 fontWeight={700}
-                fill="#334155"
+                fill={isDark ? '#e2e8f0' : '#334155'}
                 style={{ pointerEvents: 'none', userSelect: 'none' }}
               >
                 {pA.layerLabel}

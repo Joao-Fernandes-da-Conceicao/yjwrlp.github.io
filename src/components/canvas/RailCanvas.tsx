@@ -104,6 +104,9 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const showVirtualNodes = useEditorStore((s) => s.showVirtualNodes);
   const showLegend = useEditorStore((s) => s.showLegend);
   const showDistances = useEditorStore((s) => s.showDistances);
+  const resolvedTheme = useEditorStore((s) => s.resolvedTheme);
+  const isDark = resolvedTheme === 'dark';
+  const canvasBg = isDark ? '#0f172a' : '#ffffff';
   const toggleLegend = useEditorStore((s) => s.toggleLegend);
   const cursorGrid = useEditorStore((s) => s.cursorGrid);
 
@@ -744,10 +747,14 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const minorGridOpacity = Math.min(1, Math.max(0.45, (minorStepPx - 6) / 10));
 
   return (
-    <div className="relative flex-1 h-full overflow-hidden bg-white canvas-grid-cursor">
+    <div
+      className="relative flex-1 h-full overflow-hidden canvas-grid-cursor"
+      style={{ backgroundColor: canvasBg }}
+    >
       <svg
         ref={svgRef}
         data-rail-canvas="true"
+        data-canvas-bg={canvasBg}
         className="w-full h-full block"
         style={{ cursor: cursorStyle }}
         onPointerDown={handleCanvasPointerDown}
@@ -768,7 +775,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 <path
                   d={`M ${minorStepPx} 0 L 0 0 0 ${minorStepPx}`}
                   fill="none"
-                  stroke="#e6edf6"
+                  stroke={isDark ? '#1e293b' : '#e6edf6'}
                   strokeOpacity={minorGridOpacity}
                   strokeWidth={1}
                 />
@@ -784,7 +791,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 <path
                   d={`M ${majorStepPx} 0 L 0 0 0 ${majorStepPx}`}
                   fill="none"
-                  stroke="#d2ddec"
+                  stroke={isDark ? '#334155' : '#d2ddec'}
                   strokeWidth={1}
                 />
               </pattern>
@@ -835,9 +842,9 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       width={w}
                       height={h}
                       rx={10}
-                      fill="#f8fafc"
-                      fillOpacity={0.75}
-                      stroke={isSel ? '#2563eb' : '#94a3b8'}
+                      fill={isDark ? '#1e293b' : '#f8fafc'}
+                      fillOpacity={isDark ? 0.55 : 0.75}
+                      stroke={isSel ? '#3b82f6' : isDark ? '#64748b' : '#94a3b8'}
                       strokeWidth={isSel ? 2 : 1.4}
                       strokeDasharray="6 4"
                     />
@@ -883,7 +890,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       key={`halo-${chain.id}`}
                       d={dHalo}
                       fill="none"
-                      stroke="#ffffff"
+                      stroke={canvasBg}
                       strokeWidth={8.5}
                       strokeLinecap={trimStart > 0 || trimEnd > 0 ? 'butt' : 'round'}
                       strokeLinejoin="round"
@@ -990,6 +997,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                       project={project}
                       platform={p}
                       isSelected={isSel}
+                      isDark={isDark}
                       onPointerDown={handlePlatformPointerDown}
                     />
                   );
@@ -1011,6 +1019,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                     pair={pair}
                     isSelected={isPairSel}
                     selectedPlatformId={selPlatId}
+                    isDark={isDark}
                     onPointerDownPair={handlePairPointerDown}
                   />
                 );
@@ -1025,6 +1034,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   node={n}
                   gridCellPx={gridCellPx}
                   isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  isDark={isDark}
                   onPointerDown={handleNodePointerDown}
                 />
               ))}
@@ -1034,6 +1044,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   project={project}
                   node={n}
                   isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  isDark={isDark}
                   onPointerDown={handleNodePointerDown}
                 />
               ))}
@@ -1043,6 +1054,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   project={project}
                   node={n}
                   isSelected={selection?.kind === 'node' && selection.id === n.id}
+                  isDark={isDark}
                   onPointerDown={handleNodePointerDown}
                 />
               ))}
@@ -1082,8 +1094,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                         textAnchor="middle"
                         fontSize={stationFontSize}
                         fontWeight={700}
-                        fill={isSel ? '#2563eb' : '#0f172a'}
-                        stroke="#ffffff"
+                        fill={isSel ? '#60a5fa' : isDark ? '#f1f5f9' : '#0f172a'}
+                        stroke={canvasBg}
                         strokeWidth={Math.max(3, stationFontSize * 0.24)}
                         paintOrder="stroke"
                       >
@@ -1095,8 +1107,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                           y={ly + stationFontSize * 0.95}
                           textAnchor="middle"
                           fontSize={subNameFontSize}
-                          fill="#64748b"
-                          stroke="#ffffff"
+                          fill={isDark ? '#94a3b8' : '#64748b'}
+                          stroke={canvasBg}
                           strokeWidth={Math.max(2.5, subNameFontSize * 0.22)}
                           paintOrder="stroke"
                         >
@@ -1111,8 +1123,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                         y={(bounds.cy + note.offset.y) * gridCellPx}
                         textAnchor="middle"
                         fontSize={noteFontSize}
-                        fill={isSel ? '#1d4ed8' : '#475569'}
-                        stroke="#ffffff"
+                        fill={isSel ? '#60a5fa' : isDark ? '#cbd5e1' : '#475569'}
+                        stroke={canvasBg}
                         strokeWidth={Math.max(2.8, noteFontSize * 0.24)}
                         paintOrder="stroke"
                         style={{ cursor: tool === 'select' ? 'move' : 'inherit' }}
@@ -1146,7 +1158,16 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 const ay = ann.y * gridCellPx;
                 const boundLine =
                   ann.lineId !== UNBOUND_ID ? project.lines[ann.lineId] : null;
-                const fill = boundLine ? boundLine.color : ann.color;
+                const rawFill = boundLine ? boundLine.color : ann.color;
+                // Lift default dark-slate unbound annotation inks in dark mode so they stay crisp
+                const fill =
+                  isDark &&
+                  !boundLine &&
+                  (rawFill.toLowerCase() === '#475569' ||
+                    rawFill.toLowerCase() === '#334155' ||
+                    rawFill.toLowerCase() === '#64748b')
+                    ? '#cbd5e1'
+                    : rawFill;
                 const fSize = Math.max(
                   6,
                   ann.fontSizeOverride ??
@@ -1181,8 +1202,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                           ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
                           : undefined
                       }
-                      fill={isSel ? '#2563eb' : fill}
-                      stroke="#ffffff"
+                      fill={isSel ? '#60a5fa' : fill}
+                      stroke={canvasBg}
                       strokeWidth={Math.max(2.6, fSize * 0.25)}
                       paintOrder="stroke"
                     >
@@ -1234,8 +1255,8 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                         width={8}
                         height={8}
                         transform="rotate(45)"
-                        fill={isSel ? '#2563eb' : '#ffffff'}
-                        stroke={isSel ? '#1d4ed8' : '#0f172a'}
+                        fill={isSel ? '#2563eb' : canvasBg}
+                        stroke={isSel ? '#60a5fa' : isDark ? '#cbd5e1' : '#0f172a'}
                         strokeWidth={1.6}
                       />
                     ) : (
@@ -1248,7 +1269,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                             ? '#2563eb'
                             : isPort
                               ? '#10b981'
-                              : '#ffffff'
+                              : canvasBg
                         }
                         stroke={isPort ? '#047857' : '#3b82f6'}
                         strokeWidth={1.5}
@@ -1329,7 +1350,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                     cx={pt.x * gridCellPx}
                     cy={pt.y * gridCellPx}
                     r={3.5}
-                    fill="#ffffff"
+                    fill={canvasBg}
                     stroke={activeColor}
                     strokeWidth={1.8}
                   />
@@ -1361,7 +1382,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                   y={-project.settings.islandRenderThickness * gridCellPx * 0.75}
                   textAnchor="middle"
                   fontSize={10}
-                  fill="#334155"
+                  fill={isDark ? '#cbd5e1' : '#334155'}
                   fontWeight={600}
                 >
                   {stationPreset} ({cursorGrid.x}, {cursorGrid.y})

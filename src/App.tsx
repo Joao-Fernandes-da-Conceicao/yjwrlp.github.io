@@ -26,6 +26,8 @@ export const App: React.FC = () => {
   const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
   const toggleLeftSidebarPinned = useEditorStore((s) => s.toggleLeftSidebarPinned);
   const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
+  const resolvedTheme = useEditorStore((s) => s.resolvedTheme);
+  const setSystemPrefersDark = useEditorStore((s) => s.setSystemPrefersDark);
 
   const setTool = useEditorStore((s) => s.setTool);
   const cycleRoutingBias = useEditorStore((s) => s.cycleRoutingBias);
@@ -40,6 +42,22 @@ export const App: React.FC = () => {
   const showToast = useEditorStore((s) => s.showToast);
   const flushAutoSave = useEditorStore((s) => s.flushAutoSave);
   const loadProject = useEditorStore((s) => s.loadProject);
+
+  // Sync resolved theme to <html class="dark"> and listen to OS color scheme changes
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+  }, [resolvedTheme]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemPrefersDark(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [setSystemPrefersDark]);
 
   // Debounced auto-save to localStorage whenever project changes
   useEffect(() => {

@@ -13,6 +13,8 @@ import {
   Image,
   Link2,
   Loader2,
+  Monitor,
+  Moon,
   MousePointer2,
   PanelLeft,
   PanelLeftDashed,
@@ -25,6 +27,7 @@ import {
   Ruler,
   Sparkles,
   SquareDot,
+  Sun,
   Trash2,
   Type,
   Undo2,
@@ -106,6 +109,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const showDistances = useEditorStore((s) => s.showDistances);
   const leftSidebarPinned = useEditorStore((s) => s.leftSidebarPinned);
   const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
+  const themeMode = useEditorStore((s) => s.themeMode);
+  const resolvedTheme = useEditorStore((s) => s.resolvedTheme);
   const saveStatus = useEditorStore((s) => s.saveStatus);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const saveSlotsCount = useEditorStore((s) => s.saveSlots.length);
@@ -140,6 +145,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
   const toggleLegend = useEditorStore((s) => s.toggleLegend);
   const toggleLeftSidebarPinned = useEditorStore((s) => s.toggleLeftSidebarPinned);
   const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
+  const cycleThemeMode = useEditorStore((s) => s.cycleThemeMode);
   const runAutoBindLines = useEditorStore((s) => s.runAutoBindLines);
   const loadProject = useEditorStore((s) => s.loadProject);
   const setSaveModalOpen = useEditorStore((s) => s.setSaveModalOpen);
@@ -367,6 +373,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ svgRef }) => {
               <PanelRight className="w-4 h-4" />
             ) : (
               <PanelRightDashed className="w-4 h-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={cycleThemeMode}
+            className={`p-1.5 rounded cursor-pointer transition-colors ${
+              themeMode === 'dark'
+                ? 'bg-blue-50 text-blue-600 ring-1 ring-blue-200'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
+            }`}
+            title={
+              themeMode === 'system'
+                ? `外观主题：跟随系统（当前${resolvedTheme === 'dark' ? '深色' : '浅色'}，点击切换为浅色）`
+                : themeMode === 'light'
+                  ? '外观主题：浅色模式（点击切换为深色）'
+                  : '外观主题：深色模式（点击切回跟随系统）'
+            }
+          >
+            {themeMode === 'system' ? (
+              <Monitor className="w-4 h-4" />
+            ) : themeMode === 'light' ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
             )}
           </button>
 

@@ -14,6 +14,7 @@ interface PortalBracketProps {
   node: TrackNode;
   gridCellPx: number;
   isSelected: boolean;
+  isDark?: boolean;
   onPointerDown: (e: React.PointerEvent, nodeId: EntityId) => void;
 }
 
@@ -22,11 +23,13 @@ interface PortalBracketProps {
  * portal bracket `(` or `)` oriented perpendicular to `portal.aboveGroundAngle`.
  */
 export const PortalBracketSvg: React.FC<PortalBracketProps> = React.memo(
-  ({ node, gridCellPx, isSelected, onPointerDown }) => {
+  ({ node, gridCellPx, isSelected, isDark = false, onPointerDown }) => {
     const px = node.x * gridCellPx;
     const py = node.y * gridCellPx;
     const angle = node.portal?.aboveGroundAngle ?? 0;
     const isDouble = node.portal?.span === 'double';
+    const canvasBg = isDark ? '#0f172a' : '#ffffff';
+    const defaultStroke = isDark ? '#e2e8f0' : '#0f172a';
 
     const halfH = isDouble ? gridCellPx * 1.82 : gridCellPx * 0.78;
     const bow = isDouble ? 6.9 : 4.8;
@@ -41,18 +44,18 @@ export const PortalBracketSvg: React.FC<PortalBracketProps> = React.memo(
         onPointerDown={(e) => onPointerDown(e, node.id)}
         style={{ cursor: 'pointer' }}
       >
-        {/* Subtle white halo behind bracket for legibility */}
+        {/* Subtle halo behind bracket matching canvas background for legibility */}
         <path
           d={pathD}
           fill="none"
-          stroke="#ffffff"
+          stroke={canvasBg}
           strokeWidth={5}
           strokeLinecap="round"
         />
         <path
           d={pathD}
           fill="none"
-          stroke={isSelected ? '#2563eb' : '#0f172a'}
+          stroke={isSelected ? '#3b82f6' : defaultStroke}
           strokeWidth={2.2}
           strokeLinecap="round"
         />
@@ -73,12 +76,13 @@ interface BufferStopProps {
   project: RailLineProject;
   node: TrackNode;
   isSelected: boolean;
+  isDark?: boolean;
   onPointerDown: (e: React.PointerEvent, nodeId: EntityId) => void;
 }
 
 /** Renders a standard track diagram buffer stop (perpendicular T-cap at track end) */
 export const BufferStopSvg: React.FC<BufferStopProps> = React.memo(
-  ({ project, node, isSelected, onPointerDown }) => {
+  ({ project, node, isSelected, isDark = false, onPointerDown }) => {
     const { gridCellPx } = project.settings;
     const px = node.x * gridCellPx;
     const py = node.y * gridCellPx;
@@ -87,7 +91,11 @@ export const BufferStopSvg: React.FC<BufferStopProps> = React.memo(
     const inc = Object.values(project.trackEdges).find(
       (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
     );
-    const color = inc ? getEdgeEffectiveColor(project, inc) : '#0f172a';
+    const color = inc
+      ? getEdgeEffectiveColor(project, inc)
+      : isDark
+        ? '#e2e8f0'
+        : '#0f172a';
     const angle = inferBufferAngle(project, node);
 
     return (
@@ -101,7 +109,7 @@ export const BufferStopSvg: React.FC<BufferStopProps> = React.memo(
           y1={-6}
           x2={0}
           y2={6}
-          stroke={isSelected ? '#2563eb' : color}
+          stroke={isSelected ? '#3b82f6' : color}
           strokeWidth={3}
           strokeLinecap="square"
         />
@@ -115,6 +123,7 @@ interface DirectionArrowProps {
   project: RailLineProject;
   node: TrackNode;
   isSelected: boolean;
+  isDark?: boolean;
   onPointerDown: (e: React.PointerEvent, nodeId: EntityId) => void;
 }
 
@@ -123,17 +132,18 @@ interface DirectionArrowProps {
  * Inherits incident track color when attached to a track, or uses `node.arrowColor` when standalone.
  */
 export const DirectionArrowSvg: React.FC<DirectionArrowProps> = React.memo(
-  ({ project, node, isSelected, onPointerDown }) => {
+  ({ project, node, isSelected, isDark = false, onPointerDown }) => {
     const { gridCellPx } = project.settings;
     const px = node.x * gridCellPx;
     const py = node.y * gridCellPx;
+    const canvasBg = isDark ? '#0f172a' : '#ffffff';
 
     const inc = Object.values(project.trackEdges).find(
       (e) => e.sourceNodeId === node.id || e.targetNodeId === node.id,
     );
     const color = inc
       ? getEdgeEffectiveColor(project, inc)
-      : (node.arrowColor ?? '#0f172a');
+      : (node.arrowColor ?? (isDark ? '#e2e8f0' : '#0f172a'));
     const angle = inferArrowAngle(project, node);
 
     // Crisp tailless chevron-dart pointing along +X
@@ -159,8 +169,8 @@ export const DirectionArrowSvg: React.FC<DirectionArrowProps> = React.memo(
         )}
         <path
           d={arrowPath}
-          fill={isSelected ? '#2563eb' : color}
-          stroke="#ffffff"
+          fill={isSelected ? '#3b82f6' : color}
+          stroke={canvasBg}
           strokeWidth={1.6}
           strokeLinejoin="round"
           paintOrder="stroke"

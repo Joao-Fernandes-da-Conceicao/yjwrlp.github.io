@@ -34,7 +34,7 @@ import {
 } from '../../core/geometry/grid';
 import { derivePlatformTopology } from '../../core/topology/analysis';
 import { sortLinesNatural, sortStationsNatural } from '../../core/utils/sort';
-import { useEditorStore } from '../../store/useEditorStore';
+import { ThemeMode, useEditorStore } from '../../store/useEditorStore';
 
 export const RightInspector: React.FC = () => {
   const [noteText, setNoteText] = useState('');
@@ -43,6 +43,9 @@ export const RightInspector: React.FC = () => {
   const selection = useEditorStore((s) => s.selection);
   const rightSidebarPinned = useEditorStore((s) => s.rightSidebarPinned);
   const toggleRightSidebarPinned = useEditorStore((s) => s.toggleRightSidebarPinned);
+  const themeMode = useEditorStore((s) => s.themeMode);
+  const resolvedTheme = useEditorStore((s) => s.resolvedTheme);
+  const setThemeMode = useEditorStore((s) => s.setThemeMode);
 
   const setSelection = useEditorStore((s) => s.setSelection);
   const setTool = useEditorStore((s) => s.setTool);
@@ -130,6 +133,40 @@ export const RightInspector: React.FC = () => {
                 onChange={(e) => updateProjectTitle(e.target.value)}
                 className="w-full px-2 py-1.5 border border-slate-200 rounded bg-white"
               />
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">界面外观主题</span>
+                <span className="text-[10px] text-slate-500">
+                  {themeMode === 'system'
+                    ? `跟随系统 (${resolvedTheme === 'dark' ? '深色' : '浅色'})`
+                    : themeMode === 'dark'
+                      ? '深色'
+                      : '浅色'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['system', '跟随系统'],
+                    ['light', '浅色'],
+                    ['dark', '深色'],
+                  ] as Array<[ThemeMode, string]>
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setThemeMode(m)}
+                    className={`py-1 rounded border cursor-pointer ${
+                      themeMode === m
+                        ? 'bg-blue-600 text-white border-blue-600 font-medium'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
               <div className="font-semibold text-slate-700">全局显示比例与字号</div>

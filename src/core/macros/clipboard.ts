@@ -51,34 +51,25 @@ function expandCrossPlatformPairs(
 }
 
 /**
- * Select all platforms, non-port track nodes, and internal track edges inside an integer grid rectangle.
+ * Normalize a SubgraphSelection by expanding CrossPlatformPair halves, filtering to valid
+ * non-port TrackNodes & annotations, and automatically deriving all covered TrackEdges
+ * from the pointer graph (edges whose BOTH endpoints are covered by selected platforms or nodes).
  */
-export function selectSubgraphInGridRect(
+export function normalizeSubgraphSelection(
   project: RailLineProject,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
+  raw: {
+    platformIds: Iterable<EntityId>;
+    nodeIds: Iterable<EntityId>;
+    annotationIds?: Iterable<EntityId>;
+  },
 ): SubgraphSelection {
-  const minX = Math.min(x1, x2);
-  const maxX = Math.max(x1, x2);
-  const minY = Math.min(y1, y2);
-  const maxY = Math.max(y1, y2);
+  const pSet = expandCrossPlatformPairs(project, raw.platformIds);
 
-  const rawPlatformIds: EntityId[] = [];
-  for (const p of Object.values(project.platforms)) {
-    if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
-      rawPlatformIds.push(p.id);
-    }
-  }
-  const pSet = expandCrossPlatformPairs(project, rawPlatformIds);
-
-  // Gather non-port TrackNodes inside the marquee box
   const nodeSet = new Set<EntityId>();
-  for (const n of Object.values(project.trackNodes)) {
-    if (n.kind === 'port') continue;
-    if (n.x >= minX && n.x <= maxX && n.y >= minY && n.y <= maxY) {
-      nodeSet.add(n.id);
+  for (const nid of raw.nodeIds) {
+    const n = project.trackNodes[nid];
+    if (n && n.kind !== 'port') {
+      nodeSet.add(nid);
     }
   }
 
@@ -106,11 +97,10 @@ export function selectSubgraphInGridRect(
     }
   }
 
-  // Include canvas annotations (distances / text notes) inside the marquee box
-  const annotationIds: EntityId[] = [];
-  for (const ann of Object.values(project.annotations)) {
-    if (ann.x >= minX && ann.x <= maxX && ann.y >= minY && ann.y <= maxY) {
-      annotationIds.push(ann.id);
+  const annSet = new Set<EntityId>();
+  for (const aid of raw.annotationIds ?? []) {
+    if (project.annotations[aid]) {
+      annSet.add(aid);
     }
   }
 
@@ -118,8 +108,194 @@ export function selectSubgraphInGridRect(
     platformIds: Array.from(pSet),
     nodeIds: Array.from(nodeSet),
     edgeIds: Array.from(edgeSet),
-    annotationIds,
+    annotationIds: Array.from(annSet),
   };
+}
+
+/** Union two SubgraphSelections cleanly */
+export function mergeSubgraphSelections(
+  project: RailLineProject,
+  base: SubgraphSelection | null,
+  added: SubgraphSelection,
+): SubgraphSelection {
+  return normalizeSubgraphSelection(project, {
+    platformIds: [...(base?.platformIds ?? []), ...added.platformIds],
+    nodeIds: [...(base?.nodeIds ?? []), ...added.nodeIds],
+    annotationIds: [
+      ...(base?.annotationIds ?? []),
+      ...(added.annotationIds ?? []),
+    ],
+  });
+}
+
+/**
+ * Symmetric-difference (XOR) toggle of a marquee box against an existing selection
+ * (standard desktop Ctrl+marquee behavior: unselected items are added, already-selected items are removed).
+ */
+export function toggleSubgraphSelection(
+  project: RailLineProject,
+  base: SubgraphSelection | null,
+  toggled: SubgraphSelection,
+): SubgraphSelection {
+  const pSet = new Set<EntityId>(base?.platformIds ?? []);
+  for (const pid of toggled.platformIds) {
+    if (pSet.has(pid)) pSet.delete(pid);
+    else pSet.add(pid);
+  }
+
+  const nSet = new Set<EntityId>(base?.nodeIds ?? []);
+  for (const nid of toggled.nodeIds) {
+    if (nSet.has(nid)) nSet.delete(nid);
+    else nSet.add(nid);
+  }
+
+  const aSet = new Set<EntityId>(base?.annotationIds ?? []);
+  for (const aid of toggled.annotationIds ?? []) {
+    if (aSet.has(aid)) aSet.delete(aid);
+    else aSet.add(aid);
+  }
+
+  return normalizeSubgraphSelection(project, {
+    platformIds: pSet,
+    nodeIds: nSet,
+    annotationIds: aSet,
+  });
+}
+
+export type ToggleRangeItem =
+  | { kind: 'platform'; id: EntityId }
+  | { kind: 'pair'; id: EntityId }
+  | { kind: 'node'; id: EntityId }
+  | { kind: 'edge'; id: EntityId }
+  | { kind: 'annotation'; id: EntityId };
+
+/**
+ * Toggle a single platform, pair, track node, track edge, or annotation into/out of
+ * a draggable SubgraphSelection (for Ctrl+click additive multi-select).
+ */
+export function toggleSubgraphItem(
+  project: RailLineProject,
+  base: SubgraphSelection | null,
+  item: ToggleRangeItem,
+): SubgraphSelection {
+  const pSet = new Set<EntityId>(base?.platformIds ?? []);
+  const nSet = new Set<EntityId>(base?.nodeIds ?? []);
+  const aSet = new Set<EntityId>(base?.annotationIds ?? []);
+
+  if (item.kind === 'platform') {
+    const group = expandCrossPlatformPairs(project, [item.id]);
+    const allIn = group.size > 0 && Array.from(group).every((id) => pSet.has(id));
+    if (allIn) {
+      for (const id of group) pSet.delete(id);
+    } else {
+      for (const id of group) pSet.add(id);
+    }
+  } else if (item.kind === 'pair') {
+    const pair = project.crossPlatformPairs[item.id];
+    if (pair) {
+      const ids = [pair.platformAId, pair.platformBId].filter(
+        (id) => Boolean(project.platforms[id]),
+      );
+      const allIn = ids.length > 0 && ids.every((id) => pSet.has(id));
+      if (allIn) {
+        for (const id of ids) pSet.delete(id);
+      } else {
+        for (const id of ids) pSet.add(id);
+      }
+    }
+  } else if (item.kind === 'node') {
+    const node = project.trackNodes[item.id];
+    if (node && node.kind !== 'port') {
+      if (nSet.has(item.id)) nSet.delete(item.id);
+      else nSet.add(item.id);
+    }
+  } else if (item.kind === 'edge') {
+    const edge = project.trackEdges[item.id];
+    if (edge) {
+      // Platform edge -> toggle its bound platform(s); otherwise toggle its non-port endpoint nodes
+      if (edge.edgeKind === 'platform') {
+        const boundPlats = [
+          edge.leftBinding?.platformId,
+          edge.rightBinding?.platformId,
+        ].filter((pid): pid is EntityId => Boolean(pid && project.platforms[pid]));
+        const expanded = expandCrossPlatformPairs(project, boundPlats);
+        const allIn =
+          expanded.size > 0 && Array.from(expanded).every((id) => pSet.has(id));
+        if (allIn) {
+          for (const id of expanded) pSet.delete(id);
+        } else {
+          for (const id of expanded) pSet.add(id);
+        }
+      } else {
+        const movableEnds = [edge.sourceNodeId, edge.targetNodeId].filter((nid) => {
+          const n = project.trackNodes[nid];
+          return Boolean(n && n.kind !== 'port');
+        });
+        const allIn =
+          movableEnds.length > 0 && movableEnds.every((nid) => nSet.has(nid));
+        if (allIn) {
+          for (const nid of movableEnds) nSet.delete(nid);
+        } else {
+          for (const nid of movableEnds) nSet.add(nid);
+        }
+      }
+    }
+  } else if (item.kind === 'annotation') {
+    if (project.annotations[item.id]) {
+      if (aSet.has(item.id)) aSet.delete(item.id);
+      else aSet.add(item.id);
+    }
+  }
+
+  return normalizeSubgraphSelection(project, {
+    platformIds: pSet,
+    nodeIds: nSet,
+    annotationIds: aSet,
+  });
+}
+
+/**
+ * Select all platforms, non-port track nodes, and internal track edges inside an integer grid rectangle.
+ */
+export function selectSubgraphInGridRect(
+  project: RailLineProject,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): SubgraphSelection {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+
+  const rawPlatformIds: EntityId[] = [];
+  for (const p of Object.values(project.platforms)) {
+    if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+      rawPlatformIds.push(p.id);
+    }
+  }
+
+  const nodeIds: EntityId[] = [];
+  for (const n of Object.values(project.trackNodes)) {
+    if (n.kind === 'port') continue;
+    if (n.x >= minX && n.x <= maxX && n.y >= minY && n.y <= maxY) {
+      nodeIds.push(n.id);
+    }
+  }
+
+  const annotationIds: EntityId[] = [];
+  for (const ann of Object.values(project.annotations)) {
+    if (ann.x >= minX && ann.x <= maxX && ann.y >= minY && ann.y <= maxY) {
+      annotationIds.push(ann.id);
+    }
+  }
+
+  return normalizeSubgraphSelection(project, {
+    platformIds: rawPlatformIds,
+    nodeIds,
+    annotationIds,
+  });
 }
 
 /**

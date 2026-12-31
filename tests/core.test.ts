@@ -47,6 +47,8 @@ import {
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
+  toggleSubgraphItem,
+  toggleSubgraphSelection,
 } from '../src/core/macros/clipboard';
 import { createDemoProject } from '../src/presets/demoProject';
 import { compareZhNatural } from '../src/core/utils/sort';
@@ -1052,5 +1054,73 @@ describe('Core integer-grid platform & track model', () => {
     expect(res.byLineId[line2].totalMeters).toBe(2100);
     expect(res.byLineId[line2].count).toBe(1);
     expect(res.unboundDistanceCount).toBe(1);
+  });
+
+  it('supports Ctrl+click and Ctrl+marquee additive range selection across platforms, nodes, and edges', () => {
+    const project = createEmptyProject();
+    const stA = placeStationTemplate(project, {
+      preset: 'island',
+      x: 10,
+      y: 10,
+      carCount: 6,
+    });
+    const stB = placeStationTemplate(project, {
+      preset: 'island',
+      x: 40,
+      y: 30,
+      carCount: 6,
+    });
+    const freeEdges = connectGridPointsOctilinear(
+      project,
+      { x: 10, y: 25 },
+      { x: 20, y: 25 },
+      { color: '#2563eb' },
+    );
+    const freeEdge = project.trackEdges[freeEdges[0]];
+
+    // 1. Box-select stA, then Ctrl+marquee add stB -> non-contiguous union!
+    const boxA = selectSubgraphInGridRect(project, 5, 5, 15, 15);
+    const boxB = selectSubgraphInGridRect(project, 35, 25, 45, 35);
+    const merged = toggleSubgraphSelection(project, boxA, boxB);
+    expect(merged.platformIds).toContain(stA.platformIds[0]);
+    expect(merged.platformIds).toContain(stB.platformIds[0]);
+
+    // 1b. Ctrl+marquee over already-selected stB subtracts (deselects) stB cleanly!
+    const subtracted = toggleSubgraphSelection(project, merged, boxB);
+    expect(subtracted.platformIds).toContain(stA.platformIds[0]);
+    expect(subtracted.platformIds).not.toContain(stB.platformIds[0]);
+
+    // Re-add stB for batch drag test
+    const reAdded = toggleSubgraphSelection(project, subtracted, boxB);
+    expect(reAdded.platformIds).toContain(stA.platformIds[0]);
+    expect(reAdded.platformIds).toContain(stB.platformIds[0]);
+
+    // 2. Ctrl+click the free track edge -> adds both non-port endpoints & automatically covers the edge!
+    const withEdge = toggleSubgraphItem(project, reAdded, {
+      kind: 'edge',
+      id: freeEdge.id,
+    });
+    expect(withEdge.nodeIds).toContain(freeEdge.sourceNodeId);
+    expect(withEdge.nodeIds).toContain(freeEdge.targetNodeId);
+    expect(withEdge.edgeIds).toContain(freeEdge.id);
+
+    // 3. Batch drag the entire Ctrl-built selection by (+3, -2)
+    moveSubgraphByGridDelta(project, withEdge, 3, -2);
+    expect(project.platforms[stA.platformIds[0]].x).toBe(13);
+    expect(project.platforms[stA.platformIds[0]].y).toBe(8);
+    expect(project.platforms[stB.platformIds[0]].x).toBe(43);
+    expect(project.platforms[stB.platformIds[0]].y).toBe(28);
+    expect(project.trackNodes[freeEdge.sourceNodeId].x).toBe(13);
+    expect(project.trackNodes[freeEdge.sourceNodeId].y).toBe(23);
+    expect(project.trackNodes[freeEdge.targetNodeId].x).toBe(23);
+    expect(project.trackNodes[freeEdge.targetNodeId].y).toBe(23);
+
+    // 4. Ctrl+click the edge again toggles it cleanly back out of the selection
+    const withoutEdge = toggleSubgraphItem(project, withEdge, {
+      kind: 'edge',
+      id: freeEdge.id,
+    });
+    expect(withoutEdge.edgeIds).not.toContain(freeEdge.id);
+    expect(withoutEdge.platformIds).toContain(stA.platformIds[0]);
   });
 });

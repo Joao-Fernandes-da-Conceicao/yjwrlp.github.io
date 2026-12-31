@@ -842,6 +842,46 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
           data-viewport-transform="true"
           transform={`translate(${viewport.panX}, ${viewport.panY}) scale(${viewport.zoom})`}
         >
+          {/* Behind-content Marquee Grab Backing: lets users drag blank space inside the selection box
+              WITHOUT blocking Ctrl+click or Ctrl+marquee on platforms/nodes/edges/annotations above it! */}
+          {selection?.kind === 'marquee' && marqueeBoundsPx && (
+            <rect
+              data-editor-only="true"
+              x={marqueeBoundsPx.x}
+              y={marqueeBoundsPx.y}
+              width={marqueeBoundsPx.w}
+              height={marqueeBoundsPx.h}
+              rx={6}
+              fill="#2563eb"
+              fillOpacity={0.06}
+              style={{ cursor: 'move' }}
+              onPointerDown={(e) => {
+                if (
+                  tool !== 'select' ||
+                  e.button !== 0 ||
+                  spaceDownRef.current ||
+                  e.ctrlKey ||
+                  e.metaKey
+                ) {
+                  return;
+                }
+                e.stopPropagation();
+                const g = clientToGrid(e.clientX, e.clientY);
+                svgRef.current?.setPointerCapture(e.pointerId);
+                setDrag({
+                  kind: 'subgraph',
+                  sel: {
+                    platformIds: selection.platformIds,
+                    nodeIds: selection.nodeIds,
+                    edgeIds: selection.edgeIds,
+                    annotationIds: selection.annotationIds,
+                  },
+                  lastGrid: g,
+                  moved: false,
+                });
+              }}
+            />
+          )}
 
           {/* Exportable Content Root */}
           <g data-export-content="true">
@@ -1336,7 +1376,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 );
               })}
 
-            {/* Active Marquee Selection Grab Box (drag anywhere inside to move whole range) */}
+            {/* Active Marquee Selection Visual Outline (non-blocking so items inside remain Ctrl-clickable!) */}
             {selection?.kind === 'marquee' && marqueeBoundsPx && (
               <rect
                 x={marqueeBoundsPx.x}
@@ -1344,30 +1384,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 width={marqueeBoundsPx.w}
                 height={marqueeBoundsPx.h}
                 rx={6}
-                fill="#2563eb"
-                fillOpacity={0.06}
+                fill="none"
                 stroke="#2563eb"
                 strokeWidth={1.6}
                 strokeDasharray="6 4"
-                style={{ cursor: 'move' }}
-                onPointerDown={(e) => {
-                  if (tool !== 'select' || e.button !== 0 || spaceDownRef.current)
-                    return;
-                  e.stopPropagation();
-                  const g = clientToGrid(e.clientX, e.clientY);
-                  svgRef.current?.setPointerCapture(e.pointerId);
-                  setDrag({
-                    kind: 'subgraph',
-                    sel: {
-                      platformIds: selection.platformIds,
-                      nodeIds: selection.nodeIds,
-                      edgeIds: selection.edgeIds,
-                      annotationIds: selection.annotationIds,
-                    },
-                    lastGrid: g,
-                    moved: false,
-                  });
-                }}
+                style={{ pointerEvents: 'none' }}
               />
             )}
 

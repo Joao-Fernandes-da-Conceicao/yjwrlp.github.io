@@ -44,11 +44,11 @@ import {
 import {
   extractClipboardSnapshot,
   getClipboardSnapshotCenter,
-  mergeSubgraphSelections,
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
   toggleSubgraphItem,
+  toggleSubgraphSelection,
 } from '../src/core/macros/clipboard';
 import { createDemoProject } from '../src/presets/demoProject';
 import { compareZhNatural } from '../src/core/utils/sort';
@@ -1081,12 +1081,22 @@ describe('Core integer-grid platform & track model', () => {
     // 1. Box-select stA, then Ctrl+marquee add stB -> non-contiguous union!
     const boxA = selectSubgraphInGridRect(project, 5, 5, 15, 15);
     const boxB = selectSubgraphInGridRect(project, 35, 25, 45, 35);
-    const merged = mergeSubgraphSelections(project, boxA, boxB);
+    const merged = toggleSubgraphSelection(project, boxA, boxB);
     expect(merged.platformIds).toContain(stA.platformIds[0]);
     expect(merged.platformIds).toContain(stB.platformIds[0]);
 
+    // 1b. Ctrl+marquee over already-selected stB subtracts (deselects) stB cleanly!
+    const subtracted = toggleSubgraphSelection(project, merged, boxB);
+    expect(subtracted.platformIds).toContain(stA.platformIds[0]);
+    expect(subtracted.platformIds).not.toContain(stB.platformIds[0]);
+
+    // Re-add stB for batch drag test
+    const reAdded = toggleSubgraphSelection(project, subtracted, boxB);
+    expect(reAdded.platformIds).toContain(stA.platformIds[0]);
+    expect(reAdded.platformIds).toContain(stB.platformIds[0]);
+
     // 2. Ctrl+click the free track edge -> adds both non-port endpoints & automatically covers the edge!
-    const withEdge = toggleSubgraphItem(project, merged, {
+    const withEdge = toggleSubgraphItem(project, reAdded, {
       kind: 'edge',
       id: freeEdge.id,
     });

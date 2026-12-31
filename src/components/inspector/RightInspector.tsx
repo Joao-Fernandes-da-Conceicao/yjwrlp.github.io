@@ -386,7 +386,7 @@ export const RightInspector: React.FC = () => {
                 </li>
                 <li>
                   选择模式下在空白处按住拖动可<strong>框选范围</strong>，按住{' '}
-                  <kbd className="px-1 bg-white border rounded">Ctrl</kbd>+左键点选（站台/节点/线段/标注）或框选可<strong>增选拖动范围</strong>
+                  <kbd className="px-1 bg-white border rounded">Ctrl</kbd>+左键点选（站台/节点/线段/标注）或框选可<strong>增选或减选拖动范围</strong>
                 </li>
                 <li>
                   <kbd className="px-1 bg-white border rounded">Ctrl+C</kbd> /{' '}

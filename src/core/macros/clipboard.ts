@@ -112,7 +112,7 @@ export function normalizeSubgraphSelection(
   };
 }
 
-/** Union two SubgraphSelections cleanly (for Ctrl+marquee additive box selection) */
+/** Union two SubgraphSelections cleanly */
 export function mergeSubgraphSelections(
   project: RailLineProject,
   base: SubgraphSelection | null,
@@ -125,6 +125,40 @@ export function mergeSubgraphSelections(
       ...(base?.annotationIds ?? []),
       ...(added.annotationIds ?? []),
     ],
+  });
+}
+
+/**
+ * Symmetric-difference (XOR) toggle of a marquee box against an existing selection
+ * (standard desktop Ctrl+marquee behavior: unselected items are added, already-selected items are removed).
+ */
+export function toggleSubgraphSelection(
+  project: RailLineProject,
+  base: SubgraphSelection | null,
+  toggled: SubgraphSelection,
+): SubgraphSelection {
+  const pSet = new Set<EntityId>(base?.platformIds ?? []);
+  for (const pid of toggled.platformIds) {
+    if (pSet.has(pid)) pSet.delete(pid);
+    else pSet.add(pid);
+  }
+
+  const nSet = new Set<EntityId>(base?.nodeIds ?? []);
+  for (const nid of toggled.nodeIds) {
+    if (nSet.has(nid)) nSet.delete(nid);
+    else nSet.add(nid);
+  }
+
+  const aSet = new Set<EntityId>(base?.annotationIds ?? []);
+  for (const aid of toggled.annotationIds ?? []) {
+    if (aSet.has(aid)) aSet.delete(aid);
+    else aSet.add(aid);
+  }
+
+  return normalizeSubgraphSelection(project, {
+    platformIds: pSet,
+    nodeIds: nSet,
+    annotationIds: aSet,
   });
 }
 

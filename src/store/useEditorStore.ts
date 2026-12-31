@@ -69,13 +69,13 @@ import {
   deleteSubgraph,
   extractClipboardSnapshot,
   getClipboardSnapshotCenter,
-  mergeSubgraphSelections,
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
   SubgraphSelection,
   ToggleRangeItem,
   toggleSubgraphItem,
+  toggleSubgraphSelection,
 } from '../core/macros/clipboard';
 import { createDemoProject } from '../presets/demoProject';
 import {
@@ -1555,8 +1555,19 @@ export const useEditorStore = create<EditorStore>((set, get) => {
     selectMarqueeRect: (x1, y1, x2, y2, additive = false) => {
       const s = get();
       const rectSub = selectSubgraphInGridRect(s.project, x1, y1, x2, y2);
+      const rectTotal =
+        rectSub.platformIds.length +
+        rectSub.nodeIds.length +
+        rectSub.edgeIds.length +
+        (rectSub.annotationIds?.length ?? 0);
+
+      // Ctrl+marquee over empty space leaves the existing selection intact
+      if (additive && rectTotal === 0) {
+        return;
+      }
+
       const sub = additive
-        ? mergeSubgraphSelections(
+        ? toggleSubgraphSelection(
             s.project,
             selectionToSubgraph(s.project, s.selection),
             rectSub,
@@ -1569,16 +1580,14 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         sub.edgeIds.length +
         annIds.length;
       if (total === 0) {
-        if (!additive) {
-          set((curr) => ({
-            selection: null,
-            placeTargetStationId:
-              curr.placeTargetStationId !== UNBOUND_ID &&
-              curr.project.stations[curr.placeTargetStationId]
-                ? curr.placeTargetStationId
-                : UNBOUND_ID,
-          }));
-        }
+        set((curr) => ({
+          selection: null,
+          placeTargetStationId:
+            curr.placeTargetStationId !== UNBOUND_ID &&
+            curr.project.stations[curr.placeTargetStationId]
+              ? curr.placeTargetStationId
+              : UNBOUND_ID,
+        }));
         return;
       }
       set({
@@ -1589,7 +1598,7 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           edgeIds: sub.edgeIds,
           annotationIds: annIds,
         },
-        toastMessage: `${additive ? '已增选范围' : '已框选'} ${sub.platformIds.length} 站台 · ${sub.nodeIds.length} 节点 · ${sub.edgeIds.length} 股道${annIds.length > 0 ? ` · ${annIds.length} 标注` : ''}`,
+        toastMessage: `${additive ? '已调整选区' : '已框选'} ${sub.platformIds.length} 站台 · ${sub.nodeIds.length} 节点 · ${sub.edgeIds.length} 股道${annIds.length > 0 ? ` · ${annIds.length} 标注` : ''}`,
       });
     },
 

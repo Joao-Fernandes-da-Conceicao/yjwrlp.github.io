@@ -39,6 +39,7 @@ type DragState =
       kind: 'marquee';
       startWorld: Point2D;
       currWorld: Point2D;
+      additive: boolean;
     }
   | {
       kind: 'subgraph';
@@ -122,6 +123,7 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   const moveSelectedPlatformsLive = useEditorStore((s) => s.moveSelectedPlatformsLive);
   const moveSubgraphLive = useEditorStore((s) => s.moveSubgraphLive);
   const selectMarqueeRect = useEditorStore((s) => s.selectMarqueeRect);
+  const toggleSelectionInRange = useEditorStore((s) => s.toggleSelectionInRange);
   const moveTrackNodeLive = useEditorStore((s) => s.moveTrackNodeLive);
   const moveAnnotationLive = useEditorStore((s) => s.moveAnnotationLive);
   const moveStationLabelOffsetLive = useEditorStore((s) => s.moveStationLabelOffsetLive);
@@ -362,10 +364,15 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
       return;
     }
 
-    // Select tool on blank background: start marquee box drag-selection
+    // Select tool on blank background: start marquee box drag-selection (Ctrl/Cmd = additive)
     const w = clientToWorld(e.clientX, e.clientY);
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ kind: 'marquee', startWorld: w, currWorld: w });
+    setDrag({
+      kind: 'marquee',
+      startWorld: w,
+      currWorld: w,
+      additive: e.ctrlKey || e.metaKey,
+    });
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -472,11 +479,11 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
         drag.currWorld.y - drag.startWorld.y,
       );
       if (dist < 5) {
-        setSelection(null);
+        if (!drag.additive) setSelection(null);
       } else {
         const g1 = pixelToGrid(drag.startWorld.x, drag.startWorld.y, gridCellPx);
         const g2 = pixelToGrid(drag.currWorld.x, drag.currWorld.y, gridCellPx);
-        selectMarqueeRect(g1.x, g1.y, g2.x, g2.y);
+        selectMarqueeRect(g1.x, g1.y, g2.x, g2.y, drag.additive);
       }
     }
     setDrag(null);
@@ -491,6 +498,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
 
     const p = project.platforms[platformId];
     if (!p) return;
+
+    // Ctrl/Cmd-click toggles this platform into/out of the unified draggable range selection
+    if (e.ctrlKey || e.metaKey) {
+      toggleSelectionInRange({ kind: 'platform', id: platformId });
+      return;
+    }
 
     // If platform is already inside an active marquee range selection, drag the ENTIRE range together!
     if (
@@ -562,6 +575,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     const pair = project.crossPlatformPairs[pairId];
     if (!pair) return;
 
+    // Ctrl/Cmd-click toggles this CrossPlatformPair into/out of the unified draggable range selection
+    if (e.ctrlKey || e.metaKey) {
+      toggleSelectionInRange({ kind: 'pair', id: pairId });
+      return;
+    }
+
     // If pair is inside an active marquee range selection, drag the whole range together!
     if (
       !e.altKey &&
@@ -607,6 +626,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
     if (tool === 'draw_track' || tool === 'facility') return; // let canvas handle drawing/facility click
     e.stopPropagation();
 
+    // Ctrl/Cmd-click toggles this track node into/out of the unified draggable range selection
+    if (e.ctrlKey || e.metaKey) {
+      toggleSelectionInRange({ kind: 'node', id: nodeId });
+      return;
+    }
+
     // If node is inside active marquee selection, drag entire range together
     if (
       selection?.kind === 'marquee' &&
@@ -642,6 +667,12 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
   ) => {
     if (tool !== 'select' || e.button !== 0 || spaceDownRef.current) return;
     e.stopPropagation();
+
+    // Ctrl/Cmd-click toggles this annotation into/out of the unified draggable range selection
+    if (e.ctrlKey || e.metaKey) {
+      toggleSelectionInRange({ kind: 'annotation', id: annotationId });
+      return;
+    }
 
     if (
       selection?.kind === 'marquee' &&
@@ -968,6 +999,31 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                               )
                                 return;
                               ev.stopPropagation();
+                              // Ctrl/Cmd-click adds/removes this edge's movable endpoints into the range selection
+                              if (ev.ctrlKey || ev.metaKey) {
+                                toggleSelectionInRange({ kind: 'edge', id: eid });
+                                return;
+                              }
+                              // Dragging a track edge inside an active range selection moves the entire range
+                              if (
+                                selection?.kind === 'marquee' &&
+                                selection.edgeIds.includes(eid)
+                              ) {
+                                const g = clientToGrid(ev.clientX, ev.clientY);
+                                svgRef.current?.setPointerCapture(ev.pointerId);
+                                setDrag({
+                                  kind: 'subgraph',
+                                  sel: {
+                                    platformIds: selection.platformIds,
+                                    nodeIds: selection.nodeIds,
+                                    edgeIds: selection.edgeIds,
+                                    annotationIds: selection.annotationIds,
+                                  },
+                                  lastGrid: g,
+                                  moved: false,
+                                });
+                                return;
+                              }
                               setSelection({ kind: 'edge', id: eid });
                             }}
                             onDoubleClick={(ev) => {
@@ -1322,9 +1378,9 @@ export const RailCanvas: React.FC<RailCanvasProps> = ({ svgRef }) => {
                 y={Math.min(drag.startWorld.y, drag.currWorld.y)}
                 width={Math.abs(drag.currWorld.x - drag.startWorld.x)}
                 height={Math.abs(drag.currWorld.y - drag.startWorld.y)}
-                fill="#2563eb"
+                fill={drag.additive ? '#0d9488' : '#2563eb'}
                 fillOpacity={0.12}
-                stroke="#2563eb"
+                stroke={drag.additive ? '#0d9488' : '#2563eb'}
                 strokeWidth={1.5}
                 strokeDasharray="5 3"
                 style={{ pointerEvents: 'none' }}

@@ -69,10 +69,13 @@ import {
   deleteSubgraph,
   extractClipboardSnapshot,
   getClipboardSnapshotCenter,
+  mergeSubgraphSelections,
   moveSubgraphByGridDelta,
   pasteClipboardSnapshot,
   selectSubgraphInGridRect,
   SubgraphSelection,
+  ToggleRangeItem,
+  toggleSubgraphItem,
 } from '../core/macros/clipboard';
 import { createDemoProject } from '../presets/demoProject';
 import {
@@ -279,7 +282,14 @@ interface EditorStore {
   moveSelectedPlatformsLive: (platformIds: EntityId[], dx: number, dy: number) => void;
   moveSubgraphLive: (sel: SubgraphSelection, dx: number, dy: number) => void;
   moveTrackNodeLive: (nodeId: EntityId, gx: number, gy: number) => void;
-  selectMarqueeRect: (x1: number, y1: number, x2: number, y2: number) => void;
+  selectMarqueeRect: (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    additive?: boolean,
+  ) => void;
+  toggleSelectionInRange: (item: ToggleRangeItem) => void;
   copySelection: () => void;
   pasteClipboard: () => void;
   duplicateSelection: () => void;
@@ -476,10 +486,20 @@ function selectionToSubgraph(
     return pIds.length > 0 ? { platformIds: pIds, nodeIds: [], edgeIds: [] } : null;
   }
   if (sel.kind === 'edge') {
+    const eIds = sel.chainEdgeIds ?? [sel.id];
+    const nodeSet = new Set<EntityId>();
+    for (const eid of eIds) {
+      const e = project.trackEdges[eid];
+      if (!e) continue;
+      for (const nid of [e.sourceNodeId, e.targetNodeId]) {
+        const n = project.trackNodes[nid];
+        if (n && n.kind !== 'port') nodeSet.add(nid);
+      }
+    }
     return {
       platformIds: [],
-      nodeIds: [],
-      edgeIds: sel.chainEdgeIds ?? [sel.id],
+      nodeIds: Array.from(nodeSet),
+      edgeIds: eIds,
     };
   }
   if (sel.kind === 'node') {
@@ -1532,8 +1552,16 @@ export const useEditorStore = create<EditorStore>((set, get) => {
       }));
     },
 
-    selectMarqueeRect: (x1, y1, x2, y2) => {
-      const sub = selectSubgraphInGridRect(get().project, x1, y1, x2, y2);
+    selectMarqueeRect: (x1, y1, x2, y2, additive = false) => {
+      const s = get();
+      const rectSub = selectSubgraphInGridRect(s.project, x1, y1, x2, y2);
+      const sub = additive
+        ? mergeSubgraphSelections(
+            s.project,
+            selectionToSubgraph(s.project, s.selection),
+            rectSub,
+          )
+        : rectSub;
       const annIds = sub.annotationIds ?? [];
       const total =
         sub.platformIds.length +
@@ -1541,14 +1569,16 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         sub.edgeIds.length +
         annIds.length;
       if (total === 0) {
-        set((curr) => ({
-        selection: null,
-        placeTargetStationId:
-          curr.placeTargetStationId !== UNBOUND_ID &&
-          curr.project.stations[curr.placeTargetStationId]
-            ? curr.placeTargetStationId
-            : UNBOUND_ID,
-      }));
+        if (!additive) {
+          set((curr) => ({
+            selection: null,
+            placeTargetStationId:
+              curr.placeTargetStationId !== UNBOUND_ID &&
+              curr.project.stations[curr.placeTargetStationId]
+                ? curr.placeTargetStationId
+                : UNBOUND_ID,
+          }));
+        }
         return;
       }
       set({
@@ -1559,7 +1589,32 @@ export const useEditorStore = create<EditorStore>((set, get) => {
           edgeIds: sub.edgeIds,
           annotationIds: annIds,
         },
-        toastMessage: `已框选 ${sub.platformIds.length} 站台 · ${sub.nodeIds.length} 节点 · ${sub.edgeIds.length} 股道${annIds.length > 0 ? ` · ${annIds.length} 标注` : ''}`,
+        toastMessage: `${additive ? '已增选范围' : '已框选'} ${sub.platformIds.length} 站台 · ${sub.nodeIds.length} 节点 · ${sub.edgeIds.length} 股道${annIds.length > 0 ? ` · ${annIds.length} 标注` : ''}`,
+      });
+    },
+
+    toggleSelectionInRange: (item) => {
+      const s = get();
+      const base = selectionToSubgraph(s.project, s.selection);
+      const next = toggleSubgraphItem(s.project, base, item);
+      const annIds = next.annotationIds ?? [];
+      const total =
+        next.platformIds.length +
+        next.nodeIds.length +
+        next.edgeIds.length +
+        annIds.length;
+      if (total === 0) {
+        set({ selection: null });
+        return;
+      }
+      set({
+        selection: {
+          kind: 'marquee',
+          platformIds: next.platformIds,
+          nodeIds: next.nodeIds,
+          edgeIds: next.edgeIds,
+          annotationIds: annIds,
+        },
       });
     },
 
